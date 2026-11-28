@@ -68,11 +68,11 @@ try{
  }
  const content=await page(fixture);await waitFor(()=>evaluate(content.session,`document.querySelector('#wupage-floating-hitbox')?.hidden===false`));
  await send('Page.bringToFront',{},content.session);
- const floating=()=>evaluate(content.session,`(()=>{const b=document.getElementById('wupage-floating-ball'),t=document.querySelector('.wupage-floating-tools'),g=document.getElementById('wupage-floating-settings');return {ball:b.getBoundingClientRect().toJSON(),gear:g.getBoundingClientRect().toJSON(),hidden:t.hidden,count:t.querySelectorAll('button').length,menu:!document.getElementById('wupage-floating-menu').hidden};})()`);
+ const floating=()=>evaluate(content.session,`(()=>{const b=document.getElementById('wupage-floating-ball'),t=document.querySelector('.wupage-floating-tools'),g=document.getElementById('wupage-floating-settings');return {width:document.documentElement.clientWidth||innerWidth,ball:b.getBoundingClientRect().toJSON(),gear:g.getBoundingClientRect().toJSON(),hidden:t.hidden,count:t.querySelectorAll('button').length,menu:!document.getElementById('wupage-floating-menu').hidden};})()`);
  const mouse=async(type,x,y)=>send('Input.dispatchMouseEvent',{type,x,y,...(type==='mouseMoved'?{}:{button:'left',clickCount:1})},content.session);
  const tap=async(x,y)=>{await mouse('mouseMoved',x,y);await mouse('mousePressed',x,y);await mouse('mouseReleased',x,y);};
  let f=await floating();assert.equal(f.hidden,true);
- await mouse('mouseMoved',f.ball.left+26,f.ball.top+26);await delay(650);f=await floating();
+ await mouse('mouseMoved',Math.min(f.width-8,f.ball.left+26),f.ball.top+26);await delay(650);f=await floating();
  assert.equal(f.hidden,false);assert.equal(f.count,1);assert.equal(f.gear.width,40);assert.equal(f.menu,false);
  await tap(f.gear.left+20,f.gear.top+20);assert.equal((await floating()).menu,true);
  await mouse('mouseMoved',20,20);await delay(650);assert.equal((await floating()).menu,true);

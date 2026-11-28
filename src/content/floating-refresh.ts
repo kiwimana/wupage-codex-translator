@@ -1,5 +1,17 @@
 /** Scoped rules keep page typography and layout independent of the controls. */
 export const floatingRefreshStyles = `
+  #wupage-floating-hitbox[data-quick-settings] { transition: transform 180ms ease !important; }
+  #wupage-floating-hitbox[data-quick-settings][data-dock="left"] {
+    transform: translateX(calc(-1 * var(--wp-floating-dock-offset))) !important;
+  }
+  #wupage-floating-hitbox[data-quick-settings][data-dock="right"] {
+    transform: translateX(var(--wp-floating-dock-offset)) !important;
+  }
+  #wupage-floating-hitbox[data-quick-settings][data-dock]:is(:hover, :active),
+  #wupage-floating-hitbox[data-quick-settings][data-dock]:has(:focus-visible, .is-menu-open, .wupage-floating-tools:not([hidden])) {
+    transform: translateX(0px) !important;
+  }
+  #wupage-floating-hitbox[data-quick-settings]:has(.is-dragging) { transition: none !important; }
   #wupage-floating-hitbox[data-quick-settings] .wupage-floating-tools {
     all: initial;
     position: absolute;
@@ -46,6 +58,7 @@ export const floatingRefreshStyles = `
   @keyframes wupage-floating-tools-enter { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
   @media (prefers-reduced-motion: reduce) {
     #wupage-floating-settings { transition: none; }
+    #wupage-floating-hitbox[data-quick-settings] { transition: none !important; }
     #wupage-floating-hitbox[data-quick-settings] .wupage-floating-tools { animation: none; }
   }
   #wupage-floating-ball {

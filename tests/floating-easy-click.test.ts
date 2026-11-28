@@ -40,11 +40,25 @@ afterEach(()=>{
 });
 function pointer(type:string,x:number,y:number){const event=new Event(type,{bubbles:true});Object.defineProperties(event,{clientX:{value:x},clientY:{value:y},pointerId:{value:1},pointerType:{value:"mouse"},button:{value:0}});return event;}
 const requests=()=>vi.mocked(sendRuntimeRequest).mock.calls.filter(([r])=>r.type==="TRANSLATE_BATCH");
-it("keeps old docked positions fully visible on both edges",()=>{
-  expect(ball().getBoundingClientRect().right).toBe(1188);
+it("keeps expanded docked targets at the viewport edge and publishes a 14px idle reveal",()=>{
+  expect(ball().getBoundingClientRect().right).toBe(1190);
   expect(hitbox().style.getPropertyValue("--wp-floating-size")).toBe("52px");
+  expect(hitbox().style.getPropertyValue("--wp-floating-dock-offset")).toBe("48px");
+  expect(hitbox().dataset.dock).toBe("right");
   emit({[positionKey]:{newValue:{left:-20,top:400,edge:"left"}}},"local");
-  expect(ball().getBoundingClientRect().left).toBe(12);
+  expect(ball().getBoundingClientRect().left).toBe(10);
+  expect(hitbox().dataset.dock).toBe("left");
+});
+it("docks old near-edge free positions while preserving deliberate middle positions",()=>{
+  emit({[positionKey]:{newValue:{left:1130,top:400,edge:null}}},"local");
+  expect(hitbox().dataset.dock).toBe("right");
+  emit({[positionKey]:{newValue:{left:500,top:400,edge:null}}},"local");
+  expect(hitbox().dataset.dock).toBeUndefined();
+});
+it("uses the content viewport rather than placing the strip behind a scrollbar",()=>{
+  vi.spyOn(document.documentElement,"clientWidth","get").mockReturnValue(1180);
+  emit({[positionKey]:{newValue:{left:9999,top:400,edge:"right"}}},"local");
+  expect(ball().getBoundingClientRect().right).toBe(1170);
 });
 it("clicking the outer target starts translation exactly once",async()=>{
   hitbox().click();await vi.waitFor(()=>expect(requests()).toHaveLength(1));

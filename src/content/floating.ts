@@ -50,7 +50,9 @@ const SNAP_THRESHOLD = 56;
 const HITBOX_PADDING = CHATGPT_BUILD ? 10 : 16;
 const FLOATING_SIZE = CHATGPT_BUILD ? 52 : 42;
 const EDGE_REVEAL = CHATGPT_BUILD ? 0 : 20;
-const VISIBLE_EDGE_INSET = 12;
+// Match the pointer padding so an expanded target reaches the viewport edge.
+const VISIBLE_EDGE_INSET = HITBOX_PADDING;
+const DOCK_VISIBLE = 14;
 const DEFAULT_BOTTOM = 146;
 const MENU_OPEN_DELAY = 500;
 const MENU_CLOSE_DELAY = 240;
@@ -124,6 +126,7 @@ export function initFloatingBall(): void {
     hitbox.style.setProperty("--wp-floating-size", `${FLOATING_SIZE}px`);
     hitbox.style.setProperty("--wp-floating-padding", `${HITBOX_PADDING}px`);
     hitbox.style.setProperty("--wp-floating-reveal", "0px");
+    hitbox.style.setProperty("--wp-floating-dock-offset", `${FLOATING_SIZE + VISIBLE_EDGE_INSET - DOCK_VISIBLE}px`);
     hitbox.style.setProperty("--wp-floating-menu-hitbox-events", "auto");
     hitbox.addEventListener("click", event => {
       if (event.target !== hitbox) return;
@@ -232,7 +235,9 @@ export function initFloatingBall(): void {
   subscribeToPositionChanges(button);
   document.addEventListener("mousemove", handleParagraphPreview, { passive: true });
   document.addEventListener("click", handleDocumentClick, true);
-  window.addEventListener("resize", () => keepPositionInViewport(button));
+  const viewportResized = () => keepPositionInViewport(button);
+  window.addEventListener("resize", viewportResized);
+  window.visualViewport?.addEventListener("resize", viewportResized);
   window.addEventListener("scroll", updateHighlight, { passive: true });
   document.addEventListener("click", closeMenuOnOutsideClick, true);
   document.addEventListener("keydown", (event) => {
@@ -247,7 +252,11 @@ export function initFloatingBall(): void {
     setMenuOpen(menu, false);
     hideFloatingTools();
   });
-  window.addEventListener("pagehide", () => {
+  window.addEventListener("pagehide", event => {
+    if (!event.persisted) {
+      window.removeEventListener("resize", viewportResized);
+      window.visualViewport?.removeEventListener("resize", viewportResized);
+    }
     cancelLongPress();
     cancelMenuOpen();
     cancelMenuClose();
@@ -373,7 +382,7 @@ function drag(event: PointerEvent): void {
   button.classList.add("is-dragging");
   delete button.dataset.edge;
   const size = getFloatingSize(button);
-  const nextLeft = clamp(event.clientX - dragOffsetX, 0, window.innerWidth - size);
+  const nextLeft = clamp(event.clientX - dragOffsetX, 0, floatingViewportWidth() - size);
   const nextTop = clamp(event.clientY - dragOffsetY, 0, window.innerHeight - size);
   setButtonPosition(button, nextLeft, nextTop);
 }
@@ -675,9 +684,9 @@ function positionMenu(menu: HTMLElement, button: HTMLElement, preserveTop = fals
   const ballTop = hitbox ? Number.parseFloat(hitbox.style.top) + HITBOX_PADDING : rect.top;
   const leftAnchor = ballLeft + (button.dataset.edge === "left" ? EDGE_REVEAL : button.dataset.edge === "right" ? -EDGE_REVEAL : 0);
   const availableLeft = leftAnchor - EDGE_MARGIN * 2;
-  const availableRight = window.innerWidth - leftAnchor - size - EDGE_MARGIN * 2;
+  const availableRight = floatingViewportWidth() - leftAnchor - size - EDGE_MARGIN * 2;
   const availableSide = Math.max(availableLeft, availableRight);
-  const viewportWidth = Math.max(0, window.innerWidth - EDGE_MARGIN * 2);
+  const viewportWidth = Math.max(0, floatingViewportWidth() - EDGE_MARGIN * 2);
   const beside = availableSide >= Math.min(240, viewportWidth);
   const width = Math.min(328, beside ? availableSide : viewportWidth);
   const availableAbove = Math.max(0, ballTop - EDGE_MARGIN * 2);
@@ -690,7 +699,7 @@ function positionMenu(menu: HTMLElement, button: HTMLElement, preserveTop = fals
   const preferredLeft = beside
     ? availableLeft >= availableRight ? leftAnchor - menuWidth - EDGE_MARGIN : leftAnchor + size + EDGE_MARGIN
     : leftAnchor + size / 2 - menuWidth / 2;
-  const left = clamp(preferredLeft, EDGE_MARGIN, Math.max(EDGE_MARGIN, window.innerWidth - menuWidth - EDGE_MARGIN));
+  const left = clamp(preferredLeft, EDGE_MARGIN, Math.max(EDGE_MARGIN, floatingViewportWidth() - menuWidth - EDGE_MARGIN));
   const previousTop = preserveTop ? Number.parseFloat(menu.style.top) : NaN;
   const preferredTop = Number.isFinite(previousTop) ? previousTop : beside
     ? ballTop + size / 2 - menuHeight / 2
@@ -826,14 +835,19 @@ async function restorePosition(button: HTMLElement): Promise<void> {
 
 function applyFloatingPosition(button: HTMLElement, position: FloatingPosition): void {
   const size = getFloatingSize(button);
-  const maxLeft = Math.max(EDGE_MARGIN, window.innerWidth - size - EDGE_MARGIN);
+  const maxLeft = Math.max(EDGE_MARGIN, floatingViewportWidth() - size - EDGE_MARGIN);
   const maxTop = Math.max(EDGE_MARGIN, window.innerHeight - size - EDGE_MARGIN);
-  const left = position.edge === "left"
+  let edge = position.edge;
+  if (CHATGPT_BUILD && !edge) {
+    if (position.left <= SNAP_THRESHOLD) edge = "left";
+    else if (floatingViewportWidth() - position.left - size <= SNAP_THRESHOLD) edge = "right";
+  }
+  const left = edge === "left"
     ? edgePosition("left", size)
-    : position.edge === "right"
+    : edge === "right"
       ? edgePosition("right", size)
       : clamp(position.left, EDGE_MARGIN, maxLeft);
-  if (position.edge) button.dataset.edge = position.edge;
+  if (edge) button.dataset.edge = edge;
   else delete button.dataset.edge;
   setButtonPosition(button, left, clamp(position.top, EDGE_MARGIN, maxTop));
 }
@@ -849,39 +863,43 @@ function keepPositionInViewport(button: HTMLElement): void {
   });
 }
 
+function floatingViewportWidth(): number {
+  return CHATGPT_BUILD ? document.documentElement.clientWidth || window.innerWidth : window.innerWidth;
+}
+
 function getFloatingSize(button: HTMLElement): number {
   return button.offsetWidth || FLOATING_SIZE;
 }
 
 function edgePosition(edge: "left" | "right", size: number): number {
-  if (CHATGPT_BUILD) return edge === "left" ? VISIBLE_EDGE_INSET : Math.max(0, window.innerWidth - size - VISIBLE_EDGE_INSET);
-  return edge === "left" ? EDGE_VISIBLE - size : window.innerWidth - EDGE_VISIBLE;
+  if (CHATGPT_BUILD) return edge === "left" ? VISIBLE_EDGE_INSET : Math.max(0, floatingViewportWidth() - size - VISIBLE_EDGE_INSET);
+  return edge === "left" ? EDGE_VISIBLE - size : floatingViewportWidth() - EDGE_VISIBLE;
 }
 
 function snapToEdge(button: HTMLElement): void {
   const rect = button.getBoundingClientRect();
   const size = getFloatingSize(button);
-  const edge = rect.left + size / 2 < window.innerWidth / 2 ? "left" : "right";
+  const edge = rect.left + size / 2 < floatingViewportWidth() / 2 ? "left" : "right";
   const left = edgePosition(edge, size);
   const top = clamp(rect.top, EDGE_MARGIN, window.innerHeight - size - EDGE_MARGIN);
-  setButtonPosition(button, left, top);
   button.dataset.edge = edge;
+  setButtonPosition(button, left, top);
   void savePosition({ left, top, edge });
 }
 
 function settlePosition(button: HTMLElement): void {
   const rect = button.getBoundingClientRect();
   const nearLeft = rect.left <= SNAP_THRESHOLD;
-  const nearRight = window.innerWidth - rect.right <= SNAP_THRESHOLD;
+  const nearRight = floatingViewportWidth() - rect.right <= SNAP_THRESHOLD;
   if (nearLeft || nearRight) {
     snapToEdge(button);
     return;
   }
 
-  const left = clamp(rect.left, EDGE_MARGIN, window.innerWidth - button.offsetWidth - EDGE_MARGIN);
+  const left = clamp(rect.left, EDGE_MARGIN, floatingViewportWidth() - button.offsetWidth - EDGE_MARGIN);
   const top = clamp(rect.top, EDGE_MARGIN, window.innerHeight - button.offsetHeight - EDGE_MARGIN);
-  setButtonPosition(button, left, top);
   delete button.dataset.edge;
+  setButtonPosition(button, left, top);
   void savePosition({ left, top, edge: null });
 }
 
@@ -897,6 +915,10 @@ function setButtonPosition(button: HTMLElement, left: number, top: number): void
   target.style.setProperty("top", `${top - offset}px`, "important");
   target.style.setProperty("right", "auto", "important");
   target.style.setProperty("bottom", "auto", "important");
+  if (hitbox && CHATGPT_BUILD) {
+    if (button.dataset.edge) hitbox.dataset.dock = button.dataset.edge;
+    else delete hitbox.dataset.dock;
+  }
   if (hitbox && CHATGPT_BUILD) hitbox.dataset.toolsPlacement = top + getFloatingSize(button) + 64 > window.innerHeight - EDGE_MARGIN ? "above" : "below";
 
   const menu = document.getElementById("wupage-floating-menu");
