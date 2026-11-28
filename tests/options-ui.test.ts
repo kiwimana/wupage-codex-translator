@@ -229,6 +229,13 @@ describe("options provider controls", () => {
           .toBe(value === "enabled");
       });
     }
+    for (const value of ["smooth", "none", "system"]) {
+      const motion = query<HTMLSelectElement>("#floatingBallMotion");
+      motion.value = value;
+      motion.dispatchEvent(new Event("change", { bubbles: true }));
+      click("#save");
+      await vi.waitFor(() => expect(stored.appearance?.floatingBallMotion).toBe(value === "system" ? undefined : value));
+    }
   });
 });
 

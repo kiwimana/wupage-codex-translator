@@ -17,7 +17,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const url=`http
 let firefox;const report={passed:false,checks:[]};const check=name=>{report.checks.push(name);console.log('PASS:',name);};
 async function waitFor(read,accept,label){let value;const start=Date.now();do{value=await read();if(accept(value))return value;await delay(100);}while(Date.now()-start<15000);throw new Error(`Timed out ${label}: ${JSON.stringify(value)}`);}
 try{
-  firefox=await startFirefox(output,path.join(root,'dist-firefox-chatgpt'));report.browser=firefox.session.capabilities.browserVersion;
+  firefox=await startFirefox(output,path.join(root,'dist-firefox-chatgpt'),{'ui.prefersReducedMotion':1});report.browser=firefox.session.capabilities.browserVersion;
   await firefox.command('WebDriver:Navigate',{url:firefox.base+'options.html'});
   const control=(await firefox.command('WebDriver:GetWindowHandle')).value;
   const api=async(script,input=null)=>{
@@ -25,7 +25,7 @@ try{
     const raw=await firefox.executeAsync(`const done=arguments[arguments.length-1];const chrome=window.wrappedJSObject.chrome;const input=JSON.parse(arguments[0]);(async()=>{${script}})().then(value=>done(JSON.stringify({value})),e=>done(JSON.stringify({error:String(e)})));`,[JSON.stringify(input)]);
     const r=JSON.parse(raw);if(r.error)throw new Error(r.error);return r.value;
   };
-  await api(`const s=(await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data;s.activeProviderId='http-template';Object.assign(s.providers.find(p=>p.id==='http-template'),{url:input,bodyTemplate:'{"texts":{{json texts}}}',responsePath:'translations'});await chrome.runtime.sendMessage({type:'SAVE_SETTINGS',settings:s});await chrome.storage.local.set({'wupage.floating.position':{left:9999,top:350,edge:'right'}});`,url);
+  await api(`const s=(await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data;s.appearance={...s.appearance,floatingBallMotion:'smooth'};s.activeProviderId='http-template';Object.assign(s.providers.find(p=>p.id==='http-template'),{url:input,bodyTemplate:'{"texts":{{json texts}}}',responsePath:'translations'});await chrome.runtime.sendMessage({type:'SAVE_SETTINGS',settings:s});await chrome.storage.local.set({'wupage.floating.position':{left:9999,top:350,edge:'right'}});`,url);
   const tab=await firefox.command('WebDriver:NewWindow',{type:'tab'}),page=(tab.value??tab).handle;
   const select=()=>firefox.command('WebDriver:SwitchToWindow',{handle:page});await select();await firefox.command('WebDriver:Navigate',{url});
   const metrics=()=>firefox.execute(`const b=document.getElementById('wupage-floating-ball'),h=document.getElementById('wupage-floating-hitbox');return {ball:b?.getBoundingClientRect().toJSON(),hitbox:h?.getBoundingClientRect().toJSON(),hidden:h?.hidden,width:document.documentElement.clientWidth||innerWidth,edge:b?.dataset.edge,menu:!document.getElementById('wupage-floating-menu')?.hidden};`);
@@ -36,6 +36,18 @@ try{
   const move=async(x,y,duration=50)=>firefox.command('WebDriver:PerformActions',{actions:[{type:'pointer',id:'ball-mouse',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration,x:Math.round(x),y:Math.round(y)}]}]});
   const click=async(x,y,jitter=0)=>firefox.command('WebDriver:PerformActions',{actions:[{type:'pointer',id:'ball-mouse',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration:50,x:Math.round(x),y:Math.round(y)},{type:'pointerDown',button:0},{type:'pointerMove',duration:60,x:Math.round(x+jitter),y:Math.round(y)},{type:'pointerUp',button:0}]}]});
   const translated=()=>firefox.execute('return [...document.querySelectorAll(".wupage-translation:not(.wupage-translation-pending)")].some(n=>n.textContent.includes("譯文："));');
+  await move(m.width-8,m.ball.top+26,0);await delay(150);
+  const slideMid=await metrics();assert.ok(slideMid.ball.left<m.ball.left-1&&slideMid.ball.left>m.width-62+1,JSON.stringify(slideMid));
+  assert.equal(await firefox.execute(`return getComputedStyle(document.getElementById('wupage-floating-hitbox')).transitionDuration;`),'0.6s');
+  await delay(600);assert.equal((await metrics()).ball.right,m.width-10);
+  await move(100,100);await delay(1000);assert.equal((await metrics()).width-(await metrics()).ball.left,14);
+  check('the hover reveal has a visible intermediate position and completes its 600ms slide without jumping');
+  assert.equal(await firefox.execute(`return matchMedia('(prefers-reduced-motion: reduce)').matches;`),true);
+  for(const motion of ['none','system','smooth']){
+    await api(`const s=(await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data;if(input==='system')delete s.appearance.floatingBallMotion;else s.appearance.floatingBallMotion=input;await chrome.runtime.sendMessage({type:'SAVE_SETTINGS',settings:s});`,motion);await select();
+    await waitFor(()=>firefox.execute(`return getComputedStyle(document.getElementById('wupage-floating-hitbox')).transitionDuration;`),v=>v===(motion==='smooth'?'0.6s':'0s'),`motion preference ${motion}`);
+  }
+  check('system and off modes respect reduced motion; explicit smooth mode animates only the ball');
   const x=m.ball.left-6,y=m.ball.top+26;
   await click(x,y);await waitFor(translated,Boolean,'padding click translation');assert.equal(requests,1);
   check('a physical mouse click outside the visible circle starts translation exactly once');
@@ -59,22 +71,22 @@ try{
   check('eight pixels of mouse jitter still counts as a click');
   await click(dragged.ball.left+22,dragged.ball.top+26);await waitFor(translated,v=>!v,'restore before left edge');
   await api(`await chrome.storage.local.set({'wupage.floating.position':{left:-20,top:350,edge:'left'}});`);await select();
-  await waitFor(metrics,v=>v.edge==='left','left edge remap');await move(100,100);await delay(550);m=await metrics();assert.equal(m.ball.right,14);
+  await waitFor(metrics,v=>v.edge==='left','left edge remap');await move(100,100);await delay(1000);m=await metrics();assert.equal(m.ball.right,14);
   await click(8,m.ball.top+26);await waitFor(translated,Boolean,'left edge click');
   check('the left-edge strip reveals and activates the ball without requiring a browser restart');
   await api(`await chrome.storage.local.set({'wupage.floating.position':{left:9999,top:350,edge:'right'}});`);await select();await waitFor(metrics,v=>v.edge==='right','right edge restore');m=await metrics();
   await click(m.hitbox.left-3,m.ball.top+26);assert.equal(await firefox.execute('return Number(document.body.dataset.pageClicks||0)'),1);
   check('nearby page controls outside the target remain clickable');
-  await move(100,100);await delay(550);m=await metrics();assert.equal(m.width-m.ball.left,14);
-  await move(m.width-1,m.ball.top+26);await delay(450);assert.equal((await metrics()).ball.right,m.width-10);
+  await move(100,100);await delay(1000);m=await metrics();assert.equal(m.width-m.ball.left,14);
+  await move(m.width-1,m.ball.top+26);await delay(750);assert.equal((await metrics()).ball.right,m.width-10);
   await delay(400);assert.equal((await metrics()).ball.right,m.width-10);
   check('the outermost viewport pixel keeps the revealed target stable without hover oscillation');
-  await move(100,100);await firefox.execute(`document.body.style.minHeight='2000px';document.documentElement.style.scrollbarGutter='stable';window.dispatchEvent(new Event('resize'));`);await delay(550);
+  await move(100,100);await firefox.execute(`document.body.style.minHeight='2000px';document.documentElement.style.scrollbarGutter='stable';window.dispatchEvent(new Event('resize'));`);await delay(1000);
   m=await metrics();assert.equal(m.width-m.ball.left,14);
-  await firefox.execute(`document.body.style.minHeight='';document.documentElement.style.scrollbarGutter='';window.dispatchEvent(new Event('resize'));`);await delay(550);
+  await firefox.execute(`document.body.style.minHeight='';document.documentElement.style.scrollbarGutter='';window.dispatchEvent(new Event('resize'));`);await delay(1000);
   check('a scrollable page keeps the idle strip within the actual content viewport');
   await api(`await chrome.storage.local.set({'wupage.floating.position':{left:9999,top:9999,edge:'right'}});`);await select();
-  m=await waitFor(metrics,v=>v.ball.top>500,'bottom edge restore');await move(Math.min(m.width-8,m.ball.left+26),m.ball.top+26);await delay(300);g=await gear();
+  m=await waitFor(metrics,v=>v.ball.top>500,'bottom edge restore');await move(Math.min(m.width-8,m.ball.left+26),m.ball.top+26);await delay(750);g=await gear();
   assert.equal(g.hidden,false);assert.ok(g.rect.bottom<=m.ball.top-7);assert.ok(g.rect.top>=0);assert.ok(g.rect.right<=m.width);
   await move(100,100);await delay(350);assert.equal((await gear()).hidden,true);
   const keyboard=async(value)=>firefox.command('WebDriver:PerformActions',{actions:[{type:'key',id:'floating-keyboard',actions:[{type:'keyDown',value},{type:'keyUp',value}]}]});
@@ -91,9 +103,9 @@ try{
   await click(Math.min(m.width-8,m.ball.left+26),m.ball.top+26);await waitFor(translated,v=>!v,'preview original');
   await firefox.execute(`document.body.style.cssText='margin:44px;background:#111018;color:#eeeaf6;font:16px/1.8 system-ui';document.getElementById('behind').hidden=true;const h=document.createElement('h1');h.textContent='WuPage 浮球操作預覽';h.style.cssText='font-size:24px;margin:0 0 24px';document.body.prepend(h);const p=document.querySelector('p');p.style.cssText='max-width:470px;padding:24px;border:1px solid #393442;border-radius:18px;background:#1e1b28';const note=document.createElement('div');note.textContent='移入浮球顯示齒輪，點擊齒輪開啟設定。';note.style.cssText='font-size:14px;color:#bdb3cd;margin-top:26px';document.body.append(note);`);
   await firefox.execute(`document.body.tabIndex=-1;document.body.focus();`);
-  await move(100,300);await delay(550);
+  await move(100,300);await delay(1000);
   const idleShot=await firefox.command('WebDriver:TakeScreenshot',{id:null,highlights:[],full:false});await fs.writeFile(path.join(output,'floating-idle.png'),Buffer.from(idleShot.value,'base64'));
-  await move(m.width-8,m.ball.top+26);await delay(250);
+  await move(m.width-8,m.ball.top+26);await delay(750);
   assert.equal((await gear()).hidden,false);
   const shot=await firefox.command('WebDriver:TakeScreenshot',{id:null,highlights:[],full:false});await fs.writeFile(path.join(output,'floating-visible.png'),Buffer.from(shot.value,'base64'));
   g=await gear();await click(g.rect.left+20,g.rect.top+20);

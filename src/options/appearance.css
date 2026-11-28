@@ -96,3 +96,5 @@ button.appearance-delete { color: var(--wp-danger); background: var(--wp-danger-
   .appearance-modes { gap: 6px; }
   .appearance-modes label { gap: 5px; font-size: 12px; padding-inline: 4px; }
 }
+.appearance-motion-row { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(80px, .8fr) minmax(0, 1.2fr); align-items: center; gap: 10px; min-width: 0; }
+.appearance-motion-row select { min-width: 0; width: 100%; }

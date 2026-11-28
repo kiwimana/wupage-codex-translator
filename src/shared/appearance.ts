@@ -38,6 +38,8 @@ export interface AppearanceSettings {
   popupMenu: PopupMenuLayout;
   mode: AppearanceMode;
   floatingOpacity: number;
+  /** Omitted follows the system preference; explicit modes affect this ball only. */
+  floatingBallMotion?: "smooth" | "none";
   lightSchemeId: string;
   darkSchemeId: string;
   customSchemes: ColorScheme[];
@@ -129,6 +131,7 @@ export function normalizeAppearance(value: unknown): AppearanceSettings {
   return {
     popupMenu: normalizePopupMenu(input.popupMenu),
     mode: input.mode === "light" || input.mode === "dark" ? input.mode : "system",
+    ...(input.floatingBallMotion === "smooth" || input.floatingBallMotion === "none" ? { floatingBallMotion: input.floatingBallMotion } : {}),
     floatingOpacity: typeof input.floatingOpacity === "number" && Number.isFinite(input.floatingOpacity)
       ? Math.max(0, Math.min(100, Math.round(input.floatingOpacity))) : DEFAULT_APPEARANCE.floatingOpacity,
     lightSchemeId: all.find(entry => entry.id === input.lightSchemeId && entry.tone === "light")?.id ?? DEFAULT_APPEARANCE.lightSchemeId,

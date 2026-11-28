@@ -16,6 +16,9 @@ export function setupAppearance(value: unknown, { extensionPage = true, live = t
     const scheme = getColorScheme(appearance, tone);
     applyColorScheme(document.documentElement, scheme);
     document.documentElement.style.setProperty("--wp-floating-opacity", String(appearance.floatingOpacity / 100));
+    if (appearance.floatingBallMotion) document.documentElement.style.setProperty("--wp-floating-transition",
+      appearance.floatingBallMotion === "smooth" ? "transform 600ms cubic-bezier(.25, .1, .25, 1)" : "none");
+    else document.documentElement.style.removeProperty("--wp-floating-transition");
     if (extensionPage) document.documentElement.style.colorScheme = tone;
     onChange?.(scheme);
   }

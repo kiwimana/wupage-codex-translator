@@ -63,6 +63,16 @@ describe("appearance settings", () => {
 });
 
 describe("appearance updates", () => {
+  it("keeps explicit ball motion local and restores the system default when cleared", () => {
+    expect(normalizeAppearance({floatingBallMotion:"invalid"}).floatingBallMotion).toBeUndefined();
+    const theme=setupAppearance({floatingBallMotion:"smooth"},{live:false});
+    expect(document.documentElement.style.getPropertyValue("--wp-floating-transition")).toContain("600ms");
+    theme.update({floatingBallMotion:"none"});
+    expect(document.documentElement.style.getPropertyValue("--wp-floating-transition")).toBe("none");
+    theme.update({});
+    expect(document.documentElement.style.getPropertyValue("--wp-floating-transition")).toBe("");
+    theme.dispose();
+  });
   it("follows the system, honors explicit modes, syncs saved changes and cleans up", () => {
     const media = new EventTarget() as EventTarget & { matches: boolean };
     media.matches = false;

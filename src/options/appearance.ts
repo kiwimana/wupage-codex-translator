@@ -162,6 +162,20 @@ export function setupAppearanceControls(root: HTMLElement): {
     });
     opacityValue.append(opacityNumber, percent); opacityRow.append(opacityLabel, opacityRange, opacityValue);
     groups.get("floating")!.append(opacityRow);
+    const motionRow = document.createElement("label"); motionRow.className = "appearance-motion-row";
+    motionRow.append("懸浮球動畫");
+    const motion = document.createElement("select"); motion.id = "floatingBallMotion";
+    for (const [value, label] of [["system", "跟隨系統"], ["smooth", "平滑滑出（0.6 秒）"], ["none", "關閉動畫"]]) {
+      const option = document.createElement("option"); option.value = value; option.textContent = label; motion.append(option);
+    }
+    motion.value = draft.floatingBallMotion ?? "system";
+    motion.title = "平滑滑出可單獨啟用，只影響懸浮球，不更動系統其他動畫。";
+    motion.addEventListener("change", () => {
+      if (motion.value === "smooth" || motion.value === "none") draft.floatingBallMotion = motion.value;
+      else delete draft.floatingBallMotion;
+      status.textContent = ""; paint();
+    });
+    motionRow.append(motion); groups.get("floating")!.append(motionRow);
     paint();
   }
 
