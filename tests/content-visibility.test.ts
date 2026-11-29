@@ -89,6 +89,23 @@ describe("render-aware text visibility", () => {
     expect(isTextNodeVisuallyRendered(text)).toBe(true);
   });
 
+  it.each(["body", "html"])("keeps visible fixed content when %s viewport overflow has a zero-height box", (root) => {
+    const text = mountText();
+    stubRendering(() => [rect(20, 300, 50, 20)],
+      element => element.matches("html,body") ? rect(0, 800, 0, 0) : rect(20, 300, 50, 20),
+      element => element.matches(root) ? { overflowX: "auto", overflowY: "hidden" } : {});
+    defineHitTest(() => text.parentElement);
+    expect(isTextNodeVisuallyRendered(text)).toBe(true);
+  });
+
+  it("retains body clipping when its overflow is not propagated to the viewport", () => {
+    const text = mountText();
+    stubRendering(() => [rect(20, 300, 50, 20)],
+      element => element === document.body ? rect(0, 800, 0, 0) : rect(0, 800, 800, 0),
+      element => element.matches("html,body") ? { overflowX: "hidden", overflowY: "hidden" } : {});
+    expect(isTextNodeVisuallyRendered(text)).toBe(false);
+  });
+
   it("rejects viewport text completely covered by an unrelated element", () => {
     const text = mountText();
     const overlay = document.body.appendChild(document.createElement("div"));

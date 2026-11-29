@@ -353,7 +353,7 @@ function observePage(session: TranslationSession): void {
     subtree: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ["class", "style", "hidden", "aria-hidden", "placeholder", "alt", "open"]
+    attributeFilter: ["class", "style", "hidden", "aria-hidden", "placeholder", "alt", "open", "visibility", "collapsed"]
   });
 }
 

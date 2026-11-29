@@ -508,7 +508,7 @@ async function scanTextRootsProgressive(
   };
   const observer = observeChanges ? new MutationObserver(recordMutations) : undefined;
   observer?.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true,
-    attributeFilter: ["class", "style", "hidden", "aria-hidden", "placeholder", "alt", "open"] });
+    attributeFilter: ["class", "style", "hidden", "aria-hidden", "placeholder", "alt", "open", "visibility", "collapsed"] });
   let sliceStarted = performance.now();
   const scan = async (pending: Element[]) => {
     const candidates = new Set(pending.filter(root => root.isConnected));

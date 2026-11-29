@@ -47,6 +47,7 @@ export function createRenderVisibilitySnapshot(): RenderVisibilitySnapshot {
   const textRects = new WeakMap<Text, RectLike[]>();
   const ancestorClips = new WeakMap<Element, AncestorClip>();
   const decisions = new WeakMap<Element, boolean>();
+  let bodyOverflowUsesViewport: boolean | undefined;
 
   const isRendered = (element: Element): boolean => {
     const cached = renderedElements.get(element);
@@ -78,7 +79,21 @@ export function createRenderVisibilitySnapshot(): RenderVisibilitySnapshot {
     const cached = ancestorClips.get(element);
     if (cached) return cached;
     const style = element.ownerDocument.defaultView?.getComputedStyle(element);
-    const clip: AncestorClip = style
+    const document = element.ownerDocument;
+    let viewportOverflow = element === document.documentElement;
+    if (element === document.body) {
+      if (bodyOverflowUsesViewport === undefined) {
+        const root = document.defaultView?.getComputedStyle(document.documentElement);
+        bodyOverflowUsesViewport = (root?.overflowX || root?.overflow || "visible") === "visible"
+          && (root?.overflowY || root?.overflow || "visible") === "visible";
+      }
+      viewportOverflow = bodyOverflowUsesViewport;
+    }
+    // Root overflow (and body overflow when the root is visible) applies to
+    // the viewport, not the element's box. Shorts uses a zero-height body with
+    // absolutely positioned content: clipping to that box rejects every word.
+    // Viewport eligibility is handled below; keep offscreen prose eligible too.
+    const clip: AncestorClip = style && !viewportOverflow
       ? { x: clipsOverflow(style.overflowX || style.overflow), y: clipsOverflow(style.overflowY || style.overflow) }
       : { x: false, y: false };
     ancestorClips.set(element, clip);
