@@ -161,7 +161,13 @@ export class PlayerSubtitleController {
 
   private refreshYouTubeControl(): void {
     const target = TARGET_LANGUAGES.find(language => language.code === this.settings?.targetLang)?.label ?? this.settings?.targetLang ?? "";
-    this.youtubeControl?.update(this.enabled || this.controlStartPending, this.controlStartPending || this.phase === "loading", target, this.usingHumanTranslation);
+    this.youtubeControl?.update(this.enabled || this.controlStartPending, this.subtitleBusy(), target, this.usingHumanTranslation);
+  }
+
+  private subtitleBusy(): boolean {
+    if ((!this.enabled && !this.controlStartPending) || this.phase === "error" || this.sourceError || this.timeline?.error || this.live?.error) return false;
+    const preparation = this.timeline?.preparation?.();
+    return this.controlStartPending || this.phase === "loading" || this.live?.pending === true || !!preparation && preparation.completed < preparation.total;
   }
 
   private canAutoStart(): boolean {
@@ -297,6 +303,7 @@ export class PlayerSubtitleController {
     this.nativeTrack = undefined;
     this.view.host.dataset.subtitleSource = "live";
     this.sourceLanguage = this.settings!.sourceLang;
+    if (this.preferences.preloadMode === "deferred") { this.enableRenderedCaptions(); return; }
     this.requests = new VideoRequests(this.settings!, this.sourceLanguage);
     const requests = this.requests;
     this.live = new LiveSubtitleTranslator((texts, signal) => requests.translate(texts, signal), () => this.paint());
@@ -418,24 +425,35 @@ export class PlayerSubtitleController {
     const error = this.sourceError || this.timeline?.error || this.live?.error;
     const preparation = this.timeline?.preparation?.();
     this.view.setPreparation(preparation, !!this.live);
+    if (!this.timeline && this.preferences.preloadMode === "deferred" && this.view.host.dataset.subtitleSource === "live") {
+      this.resumeBufferedPlayback(); this.clearCaption(); this.hideNative(false); this.phase = "waiting";
+      this.state("此來源只有即時字幕，無法等整部翻好後套用。請選擇「邊翻邊播」，或匯入完整 SRT / VTT。");
+      return;
+    }
     if (this.advertising() || this.video.seeking || Date.now() < this.suppressUntil) { this.clearCaption(); return; }
     const waitingForPreparation = !!preparation && !preparation.ready;
-    if (!this.usingHumanTranslation && !error && (waitingForPreparation || this.slowAi && value.source && !value.translation)) {
+    const uninterrupted = this.preferences.preloadMode === "stream" || this.preferences.preloadMode === "deferred";
+    if (!uninterrupted && !this.usingHumanTranslation && !error && (waitingForPreparation || this.slowAi && value.source && !value.translation)) {
       if (!this.video.paused && !this.video.ended) {
         this.resumeAfterBuffer = true;
         this.video.pause();
       }
     } else this.resumeBufferedPlayback();
+    if (this.nativeTrack && this.nativeTrack.mode !== "disabled") {
+      const original = this.originalModes.find(entry => entry.track === this.nativeTrack);
+      const mode = uninterrupted && !value.translation && original?.mode === "showing" ? "showing" : "hidden";
+      if (this.nativeTrack.mode !== mode) this.nativeTrack.mode = mode;
+    }
     this.view.render(value.source, value.translation, this.preferences);
     if (!this.timeline) this.archive.live(value.source, value.translation, this.video.currentTime);
     this.hideNative(!!value.translation);
     this.renderNativeFullscreen(value.source, value.translation);
     if (error) { this.phase = "error"; this.state(`翻译暂不可用：${error}`); }
-    else if (waitingForPreparation) {
+    else if (waitingForPreparation && !uninterrupted) {
       this.phase = "loading";
       this.state(`正在預譯${preparation!.mode === "full" ? "整部" : "前半部"}字幕：${preparation!.initialCompleted} / ${preparation!.initialTotal} 段，準備好後會繼續播放…`);
     }
-    else if (this.slowAi && !this.usingHumanTranslation && value.source && !value.translation) {
+    else if (this.slowAi && !this.usingHumanTranslation && value.source && !value.translation && !uninterrupted) {
       this.phase = "loading";
       this.state(this.resumeAfterBuffer ? "AI 正在準備雙語字幕，完成後會繼續播放…" : "AI 正在翻譯 CC 字幕…");
     }
@@ -445,10 +463,10 @@ export class PlayerSubtitleController {
         : this.platform?.id === "bilibili" ? "请先在播放器开启字幕。部分字幕需要登录后才能使用。" : "请先开启播放器的 CC / 字幕，播放后会自动翻译。";
       if (this.phase !== "waiting") this.view.tell(message);
       this.phase = "waiting"; this.state(message);
-    } else if (this.phase !== "loading" || !!value.translation || preparation?.ready) {
+    } else if (this.phase !== "loading" || !!value.translation || preparation?.ready || uninterrupted) {
       this.phase = "active";
       const target = TARGET_LANGUAGES.find(language => language.code === this.settings?.targetLang)?.label ?? this.settings?.targetLang;
-      const status = preparation ? `已預譯 ${preparation.completed} / ${preparation.total} 段${preparation.completed < preparation.total ? " · 後段背景翻譯中" : " · 全部完成"}` : this.video.paused ? "已暂停" : "翻译中";
+      const status = preparation ? `已預譯 ${preparation.completed} / ${preparation.total} 段${preparation.completed < preparation.total ? this.preferences.preloadMode === "deferred" ? " · 影片繼續播放，完成後顯示字幕" : " · 後段背景翻譯中" : " · 全部完成"}` : this.video.paused ? "已暂停" : "翻译中";
       this.state(`${this.platform?.label ?? "视频字幕"} · ${target} · ${this.usingHumanTranslation ? "人工字幕・未使用 AI" : status}`);
     }
   }
@@ -490,7 +508,7 @@ export class PlayerSubtitleController {
     else if (/message (?:channel|port) closed|Receiving end does not exist|No response from extension runtime/u.test(message)) {
       message = "扩展连接已中断，请点击「重试读取」；如果刚更新过扩展，请刷新视频页。";
     }
-    this.view.setState(this.enabled, this.phase, message);
+    this.view.setState(this.enabled, this.phase, message, this.subtitleBusy());
     this.refreshYouTubeControl();
     if (this.phase === "error" && this.reportedError !== message) { this.reportedError = message; this.view.setPanel(true); }
     else if (this.phase !== "error") this.reportedError = "";
@@ -544,7 +562,10 @@ export class PlayerSubtitleController {
       void this.start(sourceChanged ? undefined : this.nativeTrack);
     }
     else {
-      if (previousVideo.preloadMode !== this.preferences.preloadMode) this.timeline?.setPreloadMode?.(this.preferences.preloadMode ?? "half");
+      if (previousVideo.preloadMode !== this.preferences.preloadMode) {
+        if (this.enabled && !this.timeline) { void this.start(); return; }
+        this.timeline?.setPreloadMode?.(this.preferences.preloadMode ?? "half");
+      }
       this.paint();
     }
   }

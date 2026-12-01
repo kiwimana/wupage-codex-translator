@@ -6,6 +6,7 @@ import { uiIconMarkup } from "../shared/ui-icons";
 import type { SubtitleExportFormat, SubtitleExportMode } from "../video/subtitle-export";
 import { subtitleMenuPlacement, subtitleReadingArea, type VideoBox } from "./video-layout";
 import type { SubtitlePreparation } from "../video/subtitles";
+import { videoBusyRing, videoBusyStyles } from "./video-busy";
 
 let nextView = 0;
 export interface VideoViewActions {
@@ -35,9 +36,6 @@ const styles = `
   .toolbar button { border: 0; color: inherit; background: transparent; min-height: 34px; padding: 7px 10px; font: 500 12px/20px system-ui,sans-serif; }
   .toolbar button:hover { background: #ffffff18; } .toggle { display: flex; gap: 7px; align-items: center; border-radius: 8px 0 0 8px; }
   .mark { display: grid; place-items: center; width: 20px; height: 18px; border: 1px solid #ffffffa8; border-radius: 4px; font-size: 12px; }
-  .toggle[aria-busy="true"] .mark { color: transparent; border: 2px solid #d3bfff; border-right-color: transparent; border-radius: 50%; width: 18px; height: 18px; animation: wupage-cc-spin 780ms linear infinite; }
-  @keyframes wupage-cc-spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .toggle[aria-busy="true"] .mark { animation: none; } }
   :host([data-enabled]) .mark { color: #1c1928; background: #c4adff; border-color: #c4adff; }
   .settings { display: grid; place-items: center; border-left: 1px solid #ffffff1c !important; border-radius: 0 8px 8px 0; } .settings svg { width: 15px; height: 15px; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #c4adff; outline-offset: 2px; }
@@ -77,7 +75,6 @@ const styles = `
   .automatic::after { content:""; position:absolute; width:12px; height:12px; top:3px; left:3px; border-radius:50%; background:#fff; transition:transform .12s; }
   .automatic:checked { background:#bfa7ff; } .automatic:checked::after { transform:translateX(12px); }
   .scope-hint,.download-help { color:#a5a5a5; font:11px/1.6 system-ui,sans-serif; margin:0 6px 6px; }
-  .session[aria-busy="true"] svg { animation:wupage-cc-spin 1s linear infinite; }
   .settings-content { border-top:1px solid #ffffff16; padding-top:10px; } .field { color:#bdbdbd; }
   .panel select,.panel input.offset { background:#232323; border-color:#494949; color:#f3f3f3; }
   .settings-content .row { margin-bottom:12px; } .settings-content .row .field { margin:0; }
@@ -93,8 +90,6 @@ const styles = `
   :host([data-menu-control]) .mark { border:0; width:18px; height:18px; background:none; color:inherit; }
   :host([data-menu-control]) .mark svg { width:18px; height:18px; }
   :host([data-menu-control][data-enabled]) .toolbar { color:#decfff; border-color:#c4adff77; }
-  :host([data-menu-control]) .toggle[aria-busy="true"] .mark svg { visibility:hidden; }
-  :host([data-menu-control]) .toggle[aria-busy="true"] .mark { border:2px solid #d3bfff; border-right-color:transparent; }
   :host([data-shorts]) .captions { bottom:max(var(--wp-video-bottom,8%),var(--wp-caption-safe-bottom,112px)); padding:9px 13px; border-radius:10px; }
   .panel { width:min(288px,calc(100vw - 24px)); padding:16px; border-radius:14px; background:#171717fa; border-color:#ffffff20; font-size:13px; box-shadow:0 12px 40px #0007; scrollbar-width:thin; scrollbar-color:#626262 transparent; }
   .panel[data-page="settings"],.panel[data-page="download"] { width:min(352px,calc(100vw - 24px)); }
@@ -118,9 +113,11 @@ const styles = `
   .reset-style { display:block; margin:14px auto 0; padding:5px 8px; border:0; background:transparent; color:#bfb1df; }
   .status { padding:0; margin:10px 0 0; color:#aaa; font-size:11px; line-height:1.6; }
   .status:empty { display:none; } :host([data-error]) .status { color:#ffc9b6; }
-  .session[aria-busy="true"] svg { animation:none; display:none; } .busy-spinner { display:none; width:17px; height:17px; border:2px solid #dacaff; border-right-color:transparent; border-radius:50%; flex-shrink:0; }
-  .session[aria-busy="true"] .busy-spinner { display:block; animation:wupage-cc-spin 780ms linear infinite; }
-  @media(prefers-reduced-motion:reduce) { .busy-spinner { animation:none!important; } }
+  .mark { display:grid; place-items:center; flex:0 0 18px; }
+  .mark > svg,.mark > .wupage-video-busy-ring { grid-area:1 / 1; }
+  .toggle[aria-busy="true"] .mark { border-color:transparent; background:none; color:inherit; }
+  .toggle[aria-busy="true"] .mark > svg { visibility:hidden; }
+  .session[aria-busy="true"] > svg { display:none; }
   .subtitle-policies { border:0; margin:12px 0; padding:0 0 10px; border-bottom:1px solid #ffffff16; }
   .subtitle-policies legend { color:#ddd; font-size:12px; margin-bottom:4px; }
   .subtitle-policies .check { margin:10px 0 2px; font-size:12px; }
@@ -131,6 +128,7 @@ const styles = `
   }
   .panel { container-type:inline-size; container-name:wupage-menu; }
   @container wupage-menu (max-width:240px) { .quick-controls { grid-template-columns:minmax(0,1fr); } .settings-content .row { flex-direction:column; } }
+  ${videoBusyStyles}
 `;
 
 export class VideoView {
@@ -158,7 +156,7 @@ export class VideoView {
     this.host.toggleAttribute("data-menu-control", CHATGPT_BUILD);
     this.root.innerHTML = `<style>${styles}</style>
       <div class="toolbar" role="group" aria-label="视频字幕翻译">
-        <button class="toggle" type="button" aria-pressed="false" title="翻译视频字幕"><span class="mark" aria-hidden="true">${uiIconMarkup("microchip")}</span><span class="label">AI 字幕</span></button>
+        <button class="toggle" type="button" aria-pressed="false" title="翻译视频字幕"><span class="mark" aria-hidden="true">${uiIconMarkup("microchip")}${videoBusyRing}</span><span class="label">AI 字幕</span></button>
         <button class="settings" type="button" aria-label="字幕设置" title="字幕设置" aria-expanded="false">${uiIconMarkup("settings")}</button>
       </div>
       <div class="captions" role="region" aria-label="双语字幕" hidden><div class="source" dir="auto"><span></span></div><div class="translation" dir="auto"><span></span></div></div>
@@ -167,9 +165,9 @@ export class VideoView {
         <div class="menu-main">
           <p class="service-summary"></p>
           <div class="quick-controls"><label class="field">翻譯語言<select class="quick-target" aria-label="快速設定字幕翻譯語言"></select></label><label class="field">字幕大小<select class="quick-font" aria-label="快速設定字幕大小"></select></label></div>
-          <label class="field">預先翻譯<select class="preload" aria-label="字幕預先翻譯模式"><option value="half">先準備半部，後段持續翻譯</option><option value="full">整部翻完再播放</option></select></label>
+          <label class="field">翻譯與播放方式<select class="preload" aria-label="字幕預先翻譯模式"><option value="half">先準備半部，後段持續翻譯</option><option value="full">整部翻完再播放</option><option value="stream">邊翻邊播，不暫停影片</option><option value="deferred">先播放，整部翻好後再套用字幕</option></select></label>
           <div class="preparation-progress" hidden><span class="preparation-label"></span><progress aria-label="整部字幕預譯進度" hidden></progress></div>
-          <button class="menu-row session" type="button" aria-pressed="false">${uiIconMarkup("lightning")}<span class="busy-spinner" aria-hidden="true"></span><span class="row-label session-label">僅本次開啟字幕翻譯</span></button>
+          <button class="menu-row session" type="button" aria-pressed="false">${uiIconMarkup("lightning")}${videoBusyRing}<span class="row-label session-label">僅本次開啟字幕翻譯</span></button>
           <label class="menu-row">${uiIconMarkup("microchip")}<span class="row-label">此網站自動翻譯</span><input class="automatic" type="checkbox" aria-label="記住此網站並自動翻譯字幕"></label>
           <p class="scope-hint">記住此網站，下次開啟影片也會翻譯。</p>
           <div class="menu-divider" role="separator"></div>
@@ -365,14 +363,14 @@ export class VideoView {
     this.css("--wp-caption-center", `${center}%`); this.css("--wp-caption-width", `${width}%`);
   }
 
-  setState(enabled: boolean, phase: "idle" | "loading" | "active" | "waiting" | "error", message: string): void {
+  setState(enabled: boolean, phase: "idle" | "loading" | "active" | "waiting" | "error", message: string, busy = phase === "loading"): void {
     this.host.toggleAttribute("data-enabled", enabled); this.host.toggleAttribute("data-error", phase === "error");
     this.host.toggleAttribute("data-waiting", enabled && phase === "waiting");
     this.toggle.setAttribute("aria-pressed", String(enabled));
-    this.toggle.setAttribute("aria-busy", String(enabled && phase === "loading"));
+    this.toggle.setAttribute("aria-busy", String(enabled && busy));
     const session = this.root.querySelector<HTMLButtonElement>(".session")!;
     if (session.getAttribute("aria-pressed") !== String(enabled)) session.setAttribute("aria-pressed", String(enabled));
-    if (session.getAttribute("aria-busy") !== String(enabled && phase === "loading")) session.setAttribute("aria-busy", String(enabled && phase === "loading"));
+    if (session.getAttribute("aria-busy") !== String(enabled && busy)) session.setAttribute("aria-busy", String(enabled && busy));
     this.setText(this.root.querySelector(".session-label")!, enabled ? "停止本次字幕翻譯" : "僅本次開啟字幕翻譯");
     const human = enabled && this.host.dataset.subtitleTranslation === "human";
     this.toggle.title = CHATGPT_BUILD ? `${human ? "人工雙語字幕・未使用 AI" : "AI 字幕"}；左鍵或右鍵開啟字幕設定` : enabled ? "停止字幕翻译" : "翻译视频字幕";
@@ -436,7 +434,7 @@ export class VideoView {
       if (progress.value !== value.completed) progress.value = value.completed;
     }
     this.setText(area.querySelector(".preparation-label")!, value
-      ? `已預譯 ${value.completed} / ${value.total} 段${value.completed === value.total ? " · 全部完成" : value.ready ? " · 後段背景翻譯中" : value.mode === "full" ? " · 準備整部字幕" : " · 準備前半部字幕"}`
+      ? `已預譯 ${value.completed} / ${value.total} 段${value.completed === value.total ? " · 全部完成" : value.mode === "deferred" ? " · 完成後套用字幕" : value.ready ? " · 後段背景翻譯中" : value.mode === "full" ? " · 準備整部字幕" : " · 準備前半部字幕"}`
       : live ? "此來源只有即時字幕，無法預先翻譯後段。" : "");
   }
 

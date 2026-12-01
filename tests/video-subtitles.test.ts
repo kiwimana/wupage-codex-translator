@@ -24,7 +24,7 @@ describe("subtitle files", () => {
 });
 
 describe("subtitle translation scheduling", () => {
-  it.each(["half", "full"] as const)("preloads an entire long timeline in %s mode without playback events or cache refill loops", async mode => {
+  it.each(["half", "full", "stream", "deferred"] as const)("preloads an entire long timeline in %s mode without playback events or cache refill loops", async mode => {
     const long = Array.from({length: 600}, (_, i) => ({start: i * 5, end: i * 5 + 4, text: `Caption ${i}`}));
     const translate = vi.fn(async (texts: string[]) => texts.map(text => `譯:${text}`));
     const session = new SubtitleTranslator(() => long, translate, vi.fn(), 90, undefined, mode);
@@ -37,6 +37,20 @@ describe("subtitle translation scheduling", () => {
     expect(session.current().translation).toBe("譯:Caption 0");
     expect(translate).toHaveBeenCalledTimes(25);
     session.dispose();
+  });
+  it.each(["stream", "deferred"] as const)("applies the requested %s caption visibility at the current time, without replaying old captions", async mode => {
+    const long=Array.from({length:80},(_,i)=>({start:i*5,end:i*5+4,text:`Caption ${i}`}));
+    const pending:Array<{texts:string[];finish:(value:string[])=>void}>=[];
+    const session=new SubtitleTranslator(()=>long,(texts)=>new Promise(finish=>pending.push({texts,finish})),vi.fn(),90,undefined,mode);
+    session.update(0);expect(session.preparation()?.ready).toBe(mode==="stream");
+    pending[0].finish(pending[0].texts.map(t=>`譯:${t}`));await flush();session.update(5);
+    expect(session.current()).toEqual({source:"Caption 1",translation:mode==="stream"?"譯:Caption 1":""});
+    if(mode==="deferred"){
+      session.setPreloadMode("stream");expect(session.current().translation).toBe("譯:Caption 1");
+      session.setPreloadMode("deferred");expect(session.current().translation).toBe("");
+    }
+    for(let i=1;i<4;i++){pending[i].finish(pending[i].texts.map(t=>`譯:${t}`));await flush()}
+    expect(session.current()).toEqual({source:"Caption 1",translation:"譯:Caption 1"});expect(pending).toHaveLength(4);session.dispose();
   });
   it.each(["half", "full"] as const)("reports %s readiness while later batches continue without advancing the clock", async mode => {
     const long=Array.from({length:80},(_,i)=>({start:i*10,end:i*10+9,text:`Caption ${i}`}));

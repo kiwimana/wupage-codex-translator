@@ -1,4 +1,5 @@
 import { uiIconMarkup } from "../shared/ui-icons";
+import { videoBusyRing, videoBusyStyles } from "./video-busy";
 
 /** Lives in YouTube's own control bar, including theater mode and fullscreen. */
 export class YouTubeAiControl {
@@ -23,7 +24,7 @@ export class YouTubeAiControl {
     this.button.setAttribute("data-wupage-ai-managed", "");
     this.button.setAttribute("aria-haspopup", "dialog");
     this.button.setAttribute("aria-expanded", "false");
-    this.button.innerHTML = `${uiIconMarkup("microchip")}<span aria-hidden="true">AI</span>`;
+    this.button.innerHTML = `<span class="wupage-ai-cc-symbol" aria-hidden="true">${uiIconMarkup("microchip")}${videoBusyRing}</span><span aria-hidden="true">AI</span>`;
     this.button.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); openSettings(true); });
     this.button.addEventListener("contextmenu", event => {
       event.preventDefault(); event.stopPropagation(); openSettings();
@@ -44,18 +45,18 @@ export class YouTubeAiControl {
         color: #fff !important; background: transparent !important; opacity: 1 !important;
         font: 600 11px/1 system-ui,sans-serif !important; text-shadow: 0 1px 2px #000;
       }
-      .wupage-ai-cc-button > svg { position: static !important; width: 17px !important; height: 17px !important; box-sizing: border-box !important; padding: 0 !important; border: 0 !important; margin: 0 !important; transform: none !important; flex: 0 0 17px !important; fill: currentColor !important; }
+      .wupage-ai-cc-symbol > svg { position: static !important; width: 17px !important; height: 17px !important; box-sizing: border-box !important; padding: 0 !important; border: 0 !important; margin: 0 !important; transform: none !important; flex: 0 0 17px !important; fill: currentColor !important; }
       .wupage-ai-cc-button > span { position: static !important; display: inline-block !important; width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; transform: none !important; color: inherit !important; font: inherit !important; white-space: nowrap !important; pointer-events: none; }
       .ytp-right-controls .wupage-ai-cc-button[aria-pressed="true"] { color: #d3bfff !important; }
       .ytp-right-controls .wupage-ai-cc-button[data-wupage-ai-retired] { display: none !important; pointer-events: none !important; }
       .wupage-ai-cc-button[aria-pressed="true"]::after {
         content: ""; position: absolute; bottom: 8%; left: 18%; right: 18%; height: 2px; border-radius: 2px; background: currentColor;
       }
-      .wupage-ai-cc-button[aria-busy="true"] > svg { visibility: hidden !important; }
-      .wupage-ai-cc-button[aria-busy="true"]::before { content: ""; position: absolute; left: calc(50% - 17px); top: calc(50% - 8px); box-sizing: border-box; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: wupage-ai-cc-spin 780ms linear infinite; pointer-events: none; }
+      .wupage-ai-cc-button > .wupage-ai-cc-symbol { display:grid !important; place-items:center !important; width:17px !important; height:17px !important; flex:0 0 17px !important; }
+      .wupage-ai-cc-symbol > svg,.wupage-ai-cc-symbol > .wupage-video-busy-ring { grid-area:1 / 1; }
+      .wupage-ai-cc-button[aria-busy="true"] .wupage-ai-cc-symbol > svg { visibility: hidden !important; }
       .wupage-ai-cc-button:focus-visible { outline: 2px solid #d3bfff !important; outline-offset: -3px; }
-      @keyframes wupage-ai-cc-spin { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { .wupage-ai-cc-button::before { animation: none !important; } }
+      ${videoBusyStyles}
     `;
     player.append(this.style);
     this.observer = new MutationObserver(records => {

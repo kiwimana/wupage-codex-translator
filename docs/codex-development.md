@@ -14,7 +14,7 @@ Chrome 模式是 `chrome-chatgpt`，輸出 `dist-chrome-chatgpt/`；保留 modul
 
 `tests/video-youtube-control.test.ts` 與隔離 Chrome 測試涵蓋重複注入、控制列含按鈕的複製、多個影片共用播放器與切換影片；每個 YouTube 播放器只有一個按鈕管理者。
 
-字幕預譯測試：先 `npm run build:firefox`，再 `npm run test:video-preload:firefox`；以隔離 Firefox、真實影片播放及本機模擬服務控制每批回應，驗證半部準備後續播、後段背景翻譯、整部完成後續播及停止。此測試使用一般 Firefox 測試建置的 HTTP 模擬服務，不呼叫帳號橋接。`tests/video-subtitles.test.ts` 涵蓋長片快取、跳轉、模式切換保留譯文、取消與記憶體上限；`tests/video-background.test.ts` 核對與前端共用的 24 段／6,000 字限制。
+字幕預譯測試：先 `npm run build:firefox`，再 `npm run test:video-preload:firefox`；以隔離 Firefox、真實影片播放及本機模擬服務控制每批回應，驗證半部／整部準備、邊翻邊播、全部完成後於當下時間套用字幕及停止。此測試使用一般 Firefox 測試建置的 HTTP 模擬服務，不呼叫帳號橋接。`tests/video-subtitles.test.ts` 涵蓋長片快取、跳轉、模式切換保留譯文、取消與記憶體上限；`tests/video-background.test.ts` 核對與前端共用的 24 段／6,000 字限制。
 
 `scripts/test-youtube-idle-firefox.mjs` 使用隔離 Firefox 與本機播放器頁，模擬舊版按鈕監測仍在分頁時的衝突，確認修正後不會無限移除、插入按鈕，並在字幕持續變動時保持單一可見按鈕、沒有翻譯工作。可用 `YOUTUBE_IDLE_BASELINE` 指向舊版解壓資料夾做比較；舊監測在 60 次修復時中止，避免測試本身無限迴圈。這不是實際 YouTube 網路播放或整體 CPU／掉幀的量測。
 
@@ -25,3 +25,5 @@ Chrome 模式是 `chrome-chatgpt`，輸出 `dist-chrome-chatgpt/`；保留 modul
 安裝程式解析執行者電腦上的 Node.js 與 Codex／Gemini CLI／Claude Code、編譯啟動器並註冊目前使用者的原生主機。`bridge.config.json` 與主機 JSON 只存於本機；主機不開 HTTP 伺服器。`detect` 只檢查安裝檔；`connect` 必須從設定頁明確點擊才開啟登入，不自動驗證帳號。模型是經驗證的獨立參數；來源文字只經 stdin 傳送。其他開發說明見 [development.md](development.md)。
 
 同語言規則：`tests/same-language.test.ts` 驗證服務呼叫前略過、混合批次、取消／逾時、簡繁與設定開關；`scripts/test-same-language-firefox.mjs` 使用實際 Firefox 本機偵測器及 HTTP 模擬服務，驗證設定保存、頁面略過段數與原文。`scripts/generate-chinese-script-data.mjs` 以既有開發依賴 OpenCC 產生簡繁特徵字元集；執行時不載入 OpenCC，Apache 授權位於 public/chinese-script-data/。
+
+`scripts/test-cc-loading-firefox.mjs --reduced-motion` 在隔離 Firefox 模擬播放器偽元素樣式衝突及減少動畫偏好，核對原生與浮動 AI 按鈕的實際載入圈尺寸、旋轉、完成後圖示還原；不呼叫帳號翻譯。單元測試另涵蓋後段背景工作、停止與錯誤的 busy 狀態。

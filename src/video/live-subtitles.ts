@@ -39,6 +39,7 @@ export class LiveSubtitleTranslator {
   error = "";
 
   constructor(private translate: (texts: string[], signal?: AbortSignal) => Promise<string[]>, private changed: () => void) {}
+  get pending(): boolean { return !this.disposed && !this.error && (this.busy || !!this.text && !this.cache.has(this.text)); }
   current(): { source: string; translation: string } {
     if (this.shown && (this.shown.source === this.text || Date.now() < this.carryUntil)) return this.shown;
     return { source: this.text, translation: "" };

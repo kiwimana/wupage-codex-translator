@@ -38,9 +38,18 @@ afterEach(() => { player.dispose();vi.useRealTimers();vi.restoreAllMocks();vi.cl
 
 it("saves the preload mode without enabling translation or changing the automatic-site rules", async () => {
   const select=player.view.root.querySelector<HTMLSelectElement>(".preload")!;
-  expect(select.value).toBe("half");select.value="full";select.dispatchEvent(new Event("change"));await flush();
-  expect(settings.videoTranslation?.preloadMode).toBe("full");
+  expect(select.value).toBe("half");
+  for(const mode of ['full','stream','deferred','half'] as const){select.value=mode;select.dispatchEvent(new Event("change"));await flush();expect(settings.videoTranslation?.preloadMode).toBe(mode)}
   expect(settings.videoTranslation?.accountAutoSites).toEqual([]);expect(player.enabled).toBe(false);expect(jobs()).toEqual([]);
+});
+it("does not spend AI work on live-only deferred captions and can switch to streaming",async()=>{
+  settings.videoTranslation!.preloadMode="deferred";vi.mocked(pageSubtitleCatalogue).mockResolvedValue(undefined);
+  const caption=document.createElement('div');caption.className='ytp-caption-window-container';caption.innerHTML='<span class="caption-visual-line">This is a live caption.</span>';video.parentElement!.append(caption);
+  vi.spyOn(caption,'getClientRects').mockReturnValue([new DOMRect(0,0,300,30)] as unknown as DOMRectList);
+  await player.start();await flush();expect(jobs()).toHaveLength(0);expect(player.subtitlePhase).toBe('waiting');
+  expect(player.view.root.querySelector('.status')?.textContent).toContain('只有即時字幕');
+  const select=player.view.root.querySelector<HTMLSelectElement>('.preload')!;select.value='stream';select.dispatchEvent(new Event('change'));await flush();await vi.advanceTimersByTimeAsync(1000);await flush();
+  expect(jobs().length).toBeGreaterThan(0);expect(player.view.root.querySelector('.translation span')?.textContent).toBe('AI 模擬譯文');
 });
 
 it("waits for human tracks and displays the target translation without any AI request or playback pause", async () => {

@@ -105,7 +105,9 @@ export class SubtitleTranslator {
   current(): { source: string; translation: string } {
     const active = this.readCues().filter(cue => cue.start <= this.time && cue.end > this.time).slice(0, 8);
     const texts = [...new Set(active.map(cue => cue.text))];
-    return { source: texts.join("\n"), translation: texts.every(text => this.cache.has(text)) ? texts.map(text => this.cache.get(text)!).join("\n") : "" };
+    const preparation = this.preloadMode === "deferred" ? this.preparation() : undefined;
+    const reveal = this.preloadMode !== "deferred" || !!preparation && preparation.completed === preparation.total;
+    return { source: texts.join("\n"), translation: reveal && texts.every(text => this.cache.has(text)) ? texts.map(text => this.cache.get(text)!).join("\n") : "" };
   }
 
   preparation(): SubtitlePreparation | undefined {
@@ -120,7 +122,7 @@ export class SubtitleTranslator {
     for (const cue of cues) {
       const done = this.cache.has(cue.text);
       if (done) completed++;
-      if (this.preloadMode === "full" || cue.end > anchor && cue.start < midpoint) {
+      if (this.preloadMode === "full" || this.preloadMode === "deferred" || this.preloadMode === "half" && cue.end > anchor && cue.start < midpoint) {
         initialTotal++; if (done) initialCompleted++;
       }
     }

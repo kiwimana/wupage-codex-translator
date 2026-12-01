@@ -40,7 +40,27 @@ try{
  for(let i=0;i<4;i++){await waitFor(()=>pending.length);assert.equal(await paused(),true);complete();}
  await waitFor(paused,v=>!v);assert.equal(requests,8);
  check('full mode keeps real playback paused through every batch and resumes only when the entire timeline is ready');
- await toggle();const before=requests;await delay(300);assert.equal(requests,before);
+ await toggle();
+ for(const mode of ['stream','deferred']){
+  await api(`const s=(await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data;s.videoTranslation.preloadMode='${mode}';await chrome.runtime.sendMessage({type:'SAVE_SETTINGS',settings:s});`);await select();
+  const pauses=await firefox.execute(`return window.wrappedJSObject.pauseEvents`);
+  await toggle();await waitFor(()=>pending.length);assert.equal(await paused(),false);
+  for(let i=0;i<4;i++){
+   if(i>0)await waitFor(()=>pending.length);
+   assert.equal(await paused(),false);
+   if(mode==='deferred')assert.equal(await firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.captions').hidden`),true);
+   complete();
+   if(i<3){await waitFor(()=>pending.length);if(mode==='stream'&&i===0)await waitFor(()=>firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.translation span').textContent.startsWith('譯文：')`));}
+  }
+  await waitFor(()=>firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value===80`));
+  await waitFor(()=>firefox.execute(`return !document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.captions').hidden`));
+  const shown=await firefox.execute(`const r=document.querySelector('[data-wupage-video]').shadowRoot;return {time:document.querySelector('video').currentTime,source:r.querySelector('.source span').textContent,translation:r.querySelector('.translation span').textContent,busy:r.querySelector('.toggle').getAttribute('aria-busy')};`);
+  assert.equal(shown.source,'Caption '+Math.floor(shown.time/5));assert.equal(shown.translation,'譯文：'+shown.source);assert.equal(shown.busy,'false');
+  assert.equal(await firefox.execute(`return window.wrappedJSObject.pauseEvents`),pauses);
+  check(mode==='stream'?'stream mode never pauses and displays matching translations as they arrive':'deferred mode never pauses, hides partial translations, then applies complete captions at the current playback position');
+  await toggle();
+ }
+ const before=requests;await delay(300);assert.equal(requests,before);
  check('stopping prevents any further preload request');report.requests=requests;report.passed=true;
 }catch(e){report.error=String(e);if(firefox){try{report.diagnostic=await firefox.execute(`const v=document.querySelector('video'),h=document.querySelector('[data-wupage-video]'),r=h?.shadowRoot;return {time:v?.currentTime,paused:v?.paused,tracks:[...v.textTracks].map(t=>({mode:t.mode,cues:t.cues?.length})),enabled:h?.hasAttribute('data-enabled'),status:r?.querySelector('.status')?.textContent,preload:r?.querySelector('.preload')?.value};`);console.log(JSON.stringify(report.diagnostic))}catch{}}throw e}
 finally{if(firefox)await firefox.close();for(const job of pending)job.response.destroy();server.closeAllConnections();await new Promise(r=>server.close(r));await fs.mkdir(output,{recursive:true});await fs.writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2));}

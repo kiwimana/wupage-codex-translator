@@ -233,6 +233,23 @@ it('keeps loading visible through a delayed AI response, then clears it on compl
   expect(player.subtitlePhase).toBe('idle');
   expect(button().getAttribute('aria-busy')).toBe('false');
 });
+it.each(['complete','stop','error'] as const)('keeps native, pill and menu rings busy through background preloading, then restores them on %s',async outcome=>{
+  Object.defineProperty(english,'cues',{value:Array.from({length:80},(_,i)=>({startTime:i*5,endTime:i*5+4,text:`Caption ${i}`}))});
+  const pending:Array<{texts:string[];resolve:(value:unknown)=>void;reject:(error:Error)=>void}>=[];
+  const original=vi.mocked(sendRuntimeRequest).getMockImplementation()!;
+  vi.mocked(sendRuntimeRequest).mockImplementation(request=>request.type==='TRANSLATE_VIDEO_SUBTITLES'
+    ?new Promise((resolve,reject)=>pending.push({texts:request.texts,resolve,reject})):original(request));
+  sessionClick();await flush();
+  for(let i=0;i<2;i++){pending[i].resolve({translations:pending[i].texts.map(t=>`譯:${t}`),cached:0});await flush()}
+  expect(player.subtitlePhase).toBe('active');expect(pending).toHaveLength(3);
+  const controls=[button(),player.view.root.querySelector('.toggle')!,player.view.root.querySelector('.session')!];
+  controls.forEach(b=>{expect(b.getAttribute('aria-busy')).toBe('true');expect(b.querySelector('.wupage-video-busy-ring')).not.toBeNull()});
+  if(outcome==='complete')for(let i=2;i<4;i++){pending[i].resolve({translations:pending[i].texts.map(t=>`譯:${t}`),cached:0});await flush()}
+  else if(outcome==='stop'){player.stop();pending[2].resolve({translations:pending[2].texts.map(t=>`譯:${t}`),cached:0});await flush();expect(pending).toHaveLength(3)}
+  else {pending[2].reject(new Error('Quota exceeded'));await flush();expect(player.subtitlePhase).toBe('error')}
+  controls.forEach(b=>expect(b.getAttribute('aria-busy')).toBe('false'));
+  expect(button().querySelector('[data-icon="microchip"]')).not.toBeNull();
+});
 it('follows another CC language and a changed target language',async()=>{
   sessionClick();await flush();
   english.mode='hidden';french.mode='showing';await vi.advanceTimersByTimeAsync(240);await flush();

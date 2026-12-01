@@ -105,8 +105,8 @@ try{
  listeners.set('Fetch.requestPaused',[event=>{if(event.sessionId===video.session)void send('Fetch.fulfillRequest',{requestId:event.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/html;charset=utf-8'}],body:Buffer.from(videoHtml).toString('base64')},video.session);}]);
  await send('Page.navigate',{url:'https://www.youtube.com/watch?v=local-fixture'},video.session);
  await waitFor(()=>evaluate(video.session,`!!document.querySelector('.wupage-ai-cc-button')`));
- const control=await evaluate(video.session,`(()=>{const b=document.querySelector('.wupage-ai-cc-button');b.setAttribute('aria-busy','true');return {next:b.nextElementSibling.className,animation:getComputedStyle(b,'::before').animationName};})()`);
- assert.equal(control.next,'ytp-settings-button');assert.equal(control.animation,'wupage-ai-cc-spin');
+ const control=await evaluate(video.session,`(()=>{const b=document.querySelector('.wupage-ai-cc-button');b.setAttribute('aria-busy','true');const s=getComputedStyle(b.querySelector('.wupage-video-busy-ring'));return {next:b.nextElementSibling.className,animation:s.animationName,display:s.display,width:s.width};})()`);
+ assert.equal(control.next,'ytp-settings-button');assert.equal(control.animation,'wupage-video-busy-spin');assert.equal(control.display,'block');assert.equal(control.width,'17px');
  check('YouTube player AI button is mounted before Settings and its loading circle renders in Chrome');
  await evaluate(video.session,`document.querySelector('.wupage-ai-cc-button').click();true`);
  await waitFor(()=>evaluate(video.session,`document.querySelector('[data-wupage-video]')?.shadowRoot.querySelector('.panel')?.matches(':popover-open')`));
@@ -119,9 +119,11 @@ try{
  await evaluate(video.session,`document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.close').click();true`);
  assert.equal(await evaluate(video.session,`document.querySelector('.wupage-ai-cc-button').getAttribute('aria-expanded')`),'false');
  check('left-click opens the compact menu; its settings dialog saves font size without translating');
- await evaluate(video.session,`(()=>{const root=document.querySelector('[data-wupage-video]').shadowRoot;const select=root.querySelector('.preload');select.value='full';select.dispatchEvent(new Event('change'));return true;})()`);
- await waitFor(()=>api(`return (await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data.videoTranslation.preloadMode==='full';`));
- check('the subtitle preload selector saves full-video mode without starting translation');
+ for(const mode of ['full','stream','deferred','half']){
+  await evaluate(video.session,`(()=>{const root=document.querySelector('[data-wupage-video]').shadowRoot;const select=root.querySelector('.preload');select.value='${mode}';select.dispatchEvent(new Event('change'));return true;})()`);
+  await waitFor(()=>api(`return (await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data.videoTranslation.preloadMode==='${mode}';`));
+ }
+ check('the subtitle selector saves all four playback modes without starting translation');
  for(let i=0;i<4;i++){
   await evaluate(video.session,`(()=>{const bar=document.querySelector('.ytp-right-controls');bar.replaceWith(bar.cloneNode(true));document.dispatchEvent(new Event('yt-navigate-finish'));return true;})()`);
   await waitFor(()=>evaluate(video.session,`document.querySelectorAll('.wupage-ai-cc-button').length===1`));await delay(200);

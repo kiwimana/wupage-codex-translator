@@ -7,7 +7,7 @@ export interface VideoSubtitleState {
 
 export const SUBTITLE_FONT_SIZES = [18, 22, 26, 32, 38, 44] as const;
 export type SubtitleFontSize = typeof SUBTITLE_FONT_SIZES[number];
-export type SubtitlePreloadMode = "half" | "full";
+export type SubtitlePreloadMode = "half" | "full" | "stream" | "deferred";
 export const MAX_SUBTITLE_BATCH_ITEMS = 24;
 export const MAX_SUBTITLE_BATCH_CHARACTERS = 6000;
 export interface VideoTranslationSettings {
@@ -50,7 +50,7 @@ export function normalizeVideoTranslation(value: unknown): VideoTranslationSetti
     ...(typeof data.preferHumanSubtitles === "boolean" ? { preferHumanSubtitles: data.preferHumanSubtitles } : {}),
     ...(typeof data.optimizeSentences === "boolean" ? { optimizeSentences: data.optimizeSentences } : {}),
     ...(typeof data.dialogueOnly === "boolean" ? { dialogueOnly: data.dialogueOnly } : {}),
-    ...(data.preloadMode === "half" || data.preloadMode === "full" ? { preloadMode: data.preloadMode } : {}),
+    ...(["half", "full", "stream", "deferred"].includes(data.preloadMode as string) ? { preloadMode: data.preloadMode as SubtitlePreloadMode } : {}),
     ...(SUBTITLE_FONT_SIZES.includes(data.sourceFontSize as SubtitleFontSize) ? { sourceFontSize: data.sourceFontSize as SubtitleFontSize } : {}),
     ...(data.subtitleOrder === "original-first" || data.subtitleOrder === "translation-first" ? { subtitleOrder: data.subtitleOrder } : {}),
     ...(data.fontFamily === "system" || data.fontFamily === "serif" || data.fontFamily === "monospace" ? { fontFamily: data.fontFamily } : {}),
