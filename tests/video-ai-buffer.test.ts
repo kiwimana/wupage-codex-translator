@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.spyOn(video,"getBoundingClientRect").mockReturnValue(new DOMRect(0,0,640,360));
   vi.spyOn(video.parentElement!,"getBoundingClientRect").mockReturnValue(new DOMRect(0,0,640,360));
   vi.mocked(sendRuntimeRequest).mockImplementation(async request => {
-    if (request.type === "GET_SETTINGS") return {...structuredClone(DEFAULT_SETTINGS),videoTranslation:{...DEFAULT_SETTINGS.videoTranslation!,enabled:true},activeProviderId:"google-web-translate"};
+    if (request.type === "GET_SETTINGS") return {...structuredClone(DEFAULT_SETTINGS),videoTranslation:{...DEFAULT_SETTINGS.videoTranslation!,enabled:true},activeProviderId:"chatgpt-desktop"};
     if (request.type === "TRANSLATE_VIDEO_SUBTITLES") return new Promise(resolve => { finish=resolve; });
     return null;
   });

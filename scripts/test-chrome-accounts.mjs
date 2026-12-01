@@ -124,6 +124,11 @@ try{
   await waitFor(()=>api(`return (await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data.videoTranslation.preloadMode==='${mode}';`));
  }
  check('the subtitle selector saves all four playback modes without starting translation');
+ const service=await evaluate(video.session,`(()=>{const p=document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.provider'),o=[...p.options].find(o=>o.value==='microsoft-web-translate');return {disabled:o.disabled};})()`);assert.equal(service.disabled,false);
+ await evaluate(video.session,`(()=>{const p=document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.provider');p.value='microsoft-web-translate';p.dispatchEvent(new Event('change'));return true;})()`);
+ await waitFor(()=>api(`return (await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data.activeProviderId==='microsoft-web-translate';`));
+ assert.ok(await evaluate(video.session,`document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.service-summary').textContent.includes('Microsoft')`));
+ check('video settings can select Microsoft and synchronize the shared provider without invoking an account');
  for(let i=0;i<4;i++){
   await evaluate(video.session,`(()=>{const bar=document.querySelector('.ytp-right-controls');bar.replaceWith(bar.cloneNode(true));document.dispatchEvent(new Event('yt-navigate-finish'));return true;})()`);
   await waitFor(()=>evaluate(video.session,`document.querySelectorAll('.wupage-ai-cc-button').length===1`));await delay(200);

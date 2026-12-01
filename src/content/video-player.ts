@@ -13,7 +13,6 @@ import { MAX_SUBTITLE_FILE_BYTES, parseSubtitles, SubtitleTranslator, subtitleTe
 import { LiveSubtitleTranslator } from "../video/live-subtitles";
 import { CHATGPT_BUILD } from "../shared/chatgpt-build";
 import { YouTubeAiControl } from "./youtube-ai-control";
-import { accountVideoProviderId } from "../shared/desktop-account";
 import { SubtitleArchive, serializeSubtitles, type SubtitleExportMode, type SubtitleExportFormat } from "../video/subtitle-export";
 import { dialogueText, humanSubtitlePairs, humanTargetTrack, HumanSubtitlePlayback, originalSubtitleTrack, prepareSubtitleCues } from "../video/subtitle-policies";
 import { subtitleInsets } from "./video-layout";
@@ -558,7 +557,7 @@ export class PlayerSubtitleController {
     if (!this.enabled && previous && this.canAutoStart()
       && (!previousVideo.enabled || !this.automaticSites(previousVideo).includes(this.site))) { void this.start(); return; }
     const signature = (value: ExtensionSettings) => {
-      const providerId = CHATGPT_BUILD ? accountVideoProviderId(value) : value.activeProviderId;
+      const providerId = value.activeProviderId;
       return JSON.stringify([value.sourceLang, value.targetLang, providerId,
         value.skipSameLanguage !== false,
         value.providers.find(provider => provider.id === providerId), normalizeVideoTranslation(value.videoTranslation).preferredSource,
@@ -583,7 +582,7 @@ export class PlayerSubtitleController {
   }
 
   private applySettings(settings: ExtensionSettings): void {
-    this.settings = CHATGPT_BUILD ? { ...settings, activeProviderId: accountVideoProviderId(settings) } : settings;
+    this.settings = settings;
     this.preferences = normalizeVideoTranslation(settings.videoTranslation); this.view.settings(this.settings, this.site);
     this.refreshYouTubeControl();
   }

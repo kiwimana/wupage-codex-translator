@@ -1,6 +1,6 @@
 # WuPage Codex 翻譯 · Chrome／Firefox
 
-繁體中文網頁雙語翻譯擴充套件。按下翻譯後，由**使用者自己電腦上的 Codex、Gemini CLI 或 Claude Code**，使用安裝者自己的登入帳號處理，不需要填入 API 金鑰。這些是官方本機命令列工具；不會自動操作桌面聊天視窗，也不會直接共用桌面聊天程式的登入。
+繁體中文網頁與影片雙語翻譯擴充套件。網頁及影片字幕使用**目前選擇的翻譯服務**，不會把 Microsoft、Google 等服務改送 ChatGPT。也可選用使用者自己電腦上的 Codex、Gemini CLI 或 Claude Code；本機帳號模式使用安裝者自己的登入，不需填入 API 金鑰，不會自動操作桌面聊天視窗或直接共用其登入。其他服務是否需要金鑰取決於所選使用方式。
 
 這是 [mr-wuliu/wupage](https://github.com/mr-wuliu/wupage) 的非官方衍生 **fork**，保留原作者的提交歷史。`codex-firefox` 是本改版分支，同時提供 Chrome 與 Firefox 版，加入本機帳號橋接、繁體中文介面、紫色明暗主題與 YouTube AI 雙語字幕；`main` 保留上游版本供後續同步。不是 OpenAI 或原專案的官方產品。
 
@@ -106,6 +106,8 @@ Chrome 版使用公開金鑰固定開發版識別碼 `lfhpgjnpadlfkafdnbeepfpjhf
 同一播放器只會有一個 AI 按鈕。切換影片、廣告、重建或複製控制列時會清理舊按鈕，避免多個 AI 按鈕重疊。
 
 v1.9.2 避免舊、新內容腳本反覆搬動按鈕，並略過與控制列無關的字幕、進度變動。**更新後請重新整理已開啟的 YouTube 分頁**，讓舊監測結束。若未開啟翻譯仍卡頓，可在 Firefox 的 `about:processes` 查看分頁與擴充的負載，並比較暫停擴充、重新整理後的播放情況；操作見 [Firefox 工作管理員說明](https://support.mozilla.org/en-US/kb/task-manager-tabs-or-extensions-are-slowing-firefox)。
+
+字幕與擴充小視窗共用目前選擇的翻譯服務：選 Microsoft 就使用 Microsoft，選 Google 就使用 Google，選本機帳號則使用該帳號的引擎與模型。播放中的翻譯切換服務時，會取消舊請求、改用新服務，不混入舊結果；服務停用或不可用會提示錯誤，不會默默回退到 ChatGPT。播放器「字幕設定 → 字幕來源與進階樣式 → 翻譯服務」的選擇也會同步到小視窗。
 
 先選取英文或其他語言 CC，再點播放器右下的「AI」開啟選單。選「僅本次開啟字幕翻譯」只處理目前影片；翻譯中同一列改為「停止本次字幕翻譯」。擴充小視窗的「AI 翻譯 CC 字幕」仍可直接啟動。字幕準備時顯示載入圓圈，預設切換影片不會自行開始。
 

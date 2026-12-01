@@ -398,10 +398,7 @@ export class VideoView {
     provider.value = settings.activeProviderId;
     const label = settings.providers.find(entry => entry.id === settings.activeProviderId)?.label ?? "";
     this.setText(this.root.querySelector(".service-summary")!, label.replace(/（[^）]*）|\([^)]*\)/gu, "").trim());
-    if (CHATGPT_BUILD) {
-      for (const option of provider.options) option.disabled = settings.providers.find(p => p.id === option.value)?.type !== "chatgpt-desktop";
-      provider.title = "AI CC 字幕使用所選本機帳號與該服務設定的模型。";
-    }
+    provider.title = "與擴充選單同步，字幕使用目前選擇的翻譯服務及該服務的模型設定。";
     this.root.querySelector<HTMLSelectElement>(".font")!.value = String(preferences.fontSize);
     this.root.querySelector<HTMLSelectElement>(".quick-font")!.value = String(preferences.fontSize);
     this.root.querySelector<HTMLSelectElement>(".background")!.value = preferences.background;

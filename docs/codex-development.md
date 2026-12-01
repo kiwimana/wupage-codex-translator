@@ -29,3 +29,5 @@ Chrome 模式是 `chrome-chatgpt`，輸出 `dist-chrome-chatgpt/`；保留 modul
 `scripts/test-cc-loading-firefox.mjs --reduced-motion` 在隔離 Firefox 模擬播放器偽元素樣式衝突及減少動畫偏好，核對原生與浮動 AI 按鈕的實際載入圈尺寸、旋轉、完成後圖示還原；不呼叫帳號翻譯。單元測試另涵蓋後段背景工作、停止與錯誤的 busy 狀態。
 
 預譯續譯回歸：`test-video-preload-firefox.mjs` 另會真正讓本機 HTTP 請求超過字幕期限，驗證逾時後自動縮小批次、保留已完成字幕，以及失敗後從可見按鈕接續。`tests/video-subtitles.test.ts` 驗證兩次重試上限與停止取消；桌面橋接在 175 秒保護期限後無訊息結束時，回報逾時而非誤提示登入。
+
+`npm run test:video-preload:firefox -- --accounts` 以帳號版建置驗證影片確實走選取的 HTTP 模擬服務，並在播放中切換服務。樣本會先複製擴充並改寫測試用橋接識別，避免回歸時連到真實帳號。`tests/video-youtube-control.test.ts` 涵蓋 Microsoft、Google、三個本機帳號、停用／不存在的服務，以及忽略舊服務晚回覆。

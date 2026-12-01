@@ -48,6 +48,40 @@ it('shows one idle button before the gear and starts no translation on discovery
   expect(button().getAttribute('aria-pressed')).toBe('false');
   expect(vi.mocked(sendRuntimeRequest).mock.calls.some(([r])=>r.type==='TRANSLATE_VIDEO_SUBTITLES')).toBe(false);
 });
+it.each(['microsoft-web-translate','google-web-translate','chatgpt-desktop','gemini-desktop','claude-desktop'])('uses the selected %s service for subtitles without substituting another provider',async id=>{
+  settings.activeProviderId=id;sessionClick();await flush();
+  const requests=vi.mocked(sendRuntimeRequest).mock.calls.map(([r])=>r).filter(r=>r.type==='TRANSLATE_VIDEO_SUBTITLES');
+  expect(requests.length).toBeGreaterThan(0);expect(requests.every(r=>r.providerId===id)).toBe(true);
+  const select=player.view.root.querySelector<HTMLSelectElement>('.provider')!;
+  expect(select.value).toBe(id);expect(select.selectedOptions[0].disabled).toBe(false);
+  expect(player.view.root.querySelector('.service-summary')?.textContent).toContain(settings.providers.find(p=>p.id===id)!.label.split('（')[0]);
+});
+it('saves the subtitle service back to the shared selection while idle without starting translation',async()=>{
+  const select=player.view.root.querySelector<HTMLSelectElement>('.provider')!;
+  expect([...select.options].find(p=>p.value==='microsoft-web-translate')!.disabled).toBe(false);
+  select.value='microsoft-web-translate';select.dispatchEvent(new Event('change'));await flush();
+  expect(settings.activeProviderId).toBe('microsoft-web-translate');expect(player.enabled).toBe(false);
+  expect(vi.mocked(sendRuntimeRequest).mock.calls.some(([r])=>r.type==='TRANSLATE_VIDEO_SUBTITLES')).toBe(false);
+});
+it('switches an active video to the newly selected service and discards late results from the old service',async()=>{
+  let finish!:(value:unknown)=>void;const original=vi.mocked(sendRuntimeRequest).getMockImplementation()!;
+  vi.mocked(sendRuntimeRequest).mockImplementation(r=>r.type==='TRANSLATE_VIDEO_SUBTITLES'
+    ?r.providerId==='microsoft-web-translate'?new Promise(resolve=>{finish=resolve}):Promise.resolve({translations:r.texts.map(()=>'Google 譯文'),cached:0})
+    :original(r));
+  settings.activeProviderId='microsoft-web-translate';sessionClick();await flush();
+  settings={...settings,activeProviderId:'google-web-translate'};changed.forEach(fn=>fn({[SETTINGS_KEY]:{newValue:settings}},'local'));await flush();
+  expect(player.view.root.querySelector('.translation span')?.textContent).toBe('Google 譯文');
+  finish({translations:['舊服務譯文'],cached:0});await flush();
+  expect(player.view.root.querySelector('.translation span')?.textContent).toBe('Google 譯文');
+  const ids=vi.mocked(sendRuntimeRequest).mock.calls.flatMap(([r])=>r.type==='TRANSLATE_VIDEO_SUBTITLES'?[r.providerId]:[]);
+  expect(ids).toEqual(['microsoft-web-translate','google-web-translate']);
+});
+it.each(['missing','disabled'])('reports a %s service without silently falling back to ChatGPT',async state=>{
+  settings.videoTranslation={...settings.videoTranslation!,enabled:true};settings.activeProviderId=state==='missing'?'missing-provider':'microsoft-web-translate';
+  if(state==='disabled')settings.providers.find(p=>p.id===settings.activeProviderId)!.enabled=false;
+  await player.start();await flush();expect(player.subtitlePhase).toBe('error');
+  expect(vi.mocked(sendRuntimeRequest).mock.calls.some(([r])=>r.type==='TRANSLATE_VIDEO_SUBTITLES')).toBe(false);
+});
 it('a second native-button click closes the menu even after a real pointerdown',async()=>{
   button().click();expect(player.view.panelOpen).toBe(true);
   button().dispatchEvent(new Event('pointerdown',{bubbles:true,composed:true}));

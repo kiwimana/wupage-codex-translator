@@ -1,4 +1,4 @@
-import type { ChatGPTDesktopConfig, ExtensionSettings } from "./types";
+import type { ChatGPTDesktopConfig } from "./types";
 
 export type DesktopEngine = "codex" | "gemini" | "claude";
 export interface DesktopAccountStatus {
@@ -15,9 +15,3 @@ export const DESKTOP_ACCOUNTS = {
 } as const;
 
 export function desktopEngine(provider: ChatGPTDesktopConfig): DesktopEngine { return provider.engine ?? "codex"; }
-
-/** Preserve legacy Codex CC behavior for non-account providers. */
-export function accountVideoProviderId(settings: ExtensionSettings): string {
-  return settings.providers.find(p => p.id === settings.activeProviderId)?.type === "chatgpt-desktop"
-    ? settings.activeProviderId : "chatgpt-desktop";
-}
