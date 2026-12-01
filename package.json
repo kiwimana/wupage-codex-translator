@@ -1,6 +1,6 @@
 {
   "name": "wupage",
-  "version": "1.15.4",
+  "version": "1.16.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -83,7 +83,8 @@
     "test:native": "node --test native-chatgpt/host.test.mjs native-chatgpt/extension-update.test.mjs",
     "check:public": "python scripts/check-public-package.py --source .",
     "package:codex": "python scripts/package-codex-release.py",
-    "test:youtube-comments:firefox": "node scripts/test-youtube-comments-firefox.mjs"
+    "test:youtube-comments:firefox": "node scripts/test-youtube-comments-firefox.mjs",
+    "test:video-preload:firefox": "node scripts/test-video-preload-firefox.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.1.34",

@@ -1,7 +1,7 @@
 import type { RuntimeRequest } from "../shared/types";
 import { getSettings } from "../shared/settings";
 import { translateWithSettings } from "./translation";
-import { normalizeVideoTranslation, videoPriority, type SubtitlePhase } from "../shared/video";
+import { MAX_SUBTITLE_BATCH_ITEMS, MAX_SUBTITLE_BATCH_CHARACTERS, normalizeVideoTranslation, videoPriority, type SubtitlePhase } from "../shared/video";
 import { SETTINGS_KEY } from "../shared/defaults";
 import type { ExtensionSettings } from "../shared/types";
 
@@ -55,9 +55,9 @@ export async function openVideoInTab(tabId: number | undefined, action: "start" 
 
 export async function translateVideo(request: Extract<RuntimeRequest, { type: "TRANSLATE_VIDEO_SUBTITLES" }>, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const prefix = owner(sender);
-  if (!validId(request.sessionId) || !validId(request.requestId) || !Array.isArray(request.texts) || !request.texts.length || request.texts.length > 8
+  if (!validId(request.sessionId) || !validId(request.requestId) || !Array.isArray(request.texts) || !request.texts.length || request.texts.length > MAX_SUBTITLE_BATCH_ITEMS
     || request.texts.some(text => typeof text !== "string" || !text.trim() || text.length > 4000)
-    || request.texts.reduce((size, text) => size + text.length, 0) > 8000
+    || request.texts.reduce((size, text) => size + text.length, 0) > MAX_SUBTITLE_BATCH_CHARACTERS
     || typeof request.targetLang !== "string" || request.targetLang.length > 32) throw new Error("字幕请求格式无效。");
   const key = `${prefix}:${request.sessionId}:${request.requestId}`;
   if (requests.has(key)) throw new Error("字幕请求正在处理。");

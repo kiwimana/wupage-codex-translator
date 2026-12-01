@@ -36,6 +36,13 @@ beforeEach(async () => {
 });
 afterEach(() => { player.dispose();vi.useRealTimers();vi.restoreAllMocks();vi.clearAllMocks();vi.unstubAllGlobals();document.body.replaceChildren(); });
 
+it("saves the preload mode without enabling translation or changing the automatic-site rules", async () => {
+  const select=player.view.root.querySelector<HTMLSelectElement>(".preload")!;
+  expect(select.value).toBe("half");select.value="full";select.dispatchEvent(new Event("change"));await flush();
+  expect(settings.videoTranslation?.preloadMode).toBe("full");
+  expect(settings.videoTranslation?.accountAutoSites).toEqual([]);expect(player.enabled).toBe(false);expect(jobs()).toEqual([]);
+});
+
 it("waits for human tracks and displays the target translation without any AI request or playback pause", async () => {
   const pause = vi.spyOn(video, "pause").mockImplementation(() => {});
   let resolve!: (value: ReturnType<typeof catalogue>) => void;

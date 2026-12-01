@@ -75,4 +75,8 @@ describe("free subtitle processing", () => {
     expect(normalizeVideoTranslation({ preferHumanSubtitles: false, optimizeSentences: false, dialogueOnly: true })).toMatchObject({ preferHumanSubtitles: false, optimizeSentences: false, dialogueOnly: true });
     expect(normalizeVideoTranslation({ preferHumanSubtitles: "true", dialogueOnly: 1 })).not.toHaveProperty("preferHumanSubtitles");
   });
+  it("only accepts supported subtitle preload modes", () => {
+    for (const preloadMode of ["half", "full"]) expect(normalizeVideoTranslation({preloadMode}).preloadMode).toBe(preloadMode);
+    expect(normalizeVideoTranslation({preloadMode:"invalid"}).preloadMode).toBeUndefined();
+  });
 });

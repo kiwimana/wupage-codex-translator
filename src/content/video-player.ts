@@ -287,7 +287,7 @@ export class PlayerSubtitleController {
     const read = this.processed(cues, language, automatic);
     this.timeline = new SubtitleTranslator(() => {
       const value = read(); this.timelineHasCues = cues().length > 0; return value;
-    }, (texts, signal) => requests.translate(texts, signal), () => this.paint(), this.slowAi ? 90 : 15, completed => this.archive.add(completed));
+    }, (texts, signal) => requests.translate(texts, signal), () => this.paint(), this.slowAi ? 90 : 15, completed => this.archive.add(completed), this.preferences.preloadMode ?? "half");
   }
 
   private useRendered(): void {
@@ -416,8 +416,11 @@ export class PlayerSubtitleController {
     if (!this.enabled || this.disposed) return;
     const value = this.timeline?.current() ?? this.live?.current() ?? { source: "", translation: "" };
     const error = this.sourceError || this.timeline?.error || this.live?.error;
+    const preparation = this.timeline?.preparation?.();
+    this.view.setPreparation(preparation, !!this.live);
     if (this.advertising() || this.video.seeking || Date.now() < this.suppressUntil) { this.clearCaption(); return; }
-    if (this.slowAi && !this.usingHumanTranslation && value.source && !value.translation && !error) {
+    const waitingForPreparation = !!preparation && !preparation.ready;
+    if (!this.usingHumanTranslation && !error && (waitingForPreparation || this.slowAi && value.source && !value.translation)) {
       if (!this.video.paused && !this.video.ended) {
         this.resumeAfterBuffer = true;
         this.video.pause();
@@ -428,6 +431,10 @@ export class PlayerSubtitleController {
     this.hideNative(!!value.translation);
     this.renderNativeFullscreen(value.source, value.translation);
     if (error) { this.phase = "error"; this.state(`翻译暂不可用：${error}`); }
+    else if (waitingForPreparation) {
+      this.phase = "loading";
+      this.state(`正在預譯${preparation!.mode === "full" ? "整部" : "前半部"}字幕：${preparation!.initialCompleted} / ${preparation!.initialTotal} 段，準備好後會繼續播放…`);
+    }
     else if (this.slowAi && !this.usingHumanTranslation && value.source && !value.translation) {
       this.phase = "loading";
       this.state(this.resumeAfterBuffer ? "AI 正在準備雙語字幕，完成後會繼續播放…" : "AI 正在翻譯 CC 字幕…");
@@ -438,10 +445,11 @@ export class PlayerSubtitleController {
         : this.platform?.id === "bilibili" ? "请先在播放器开启字幕。部分字幕需要登录后才能使用。" : "请先开启播放器的 CC / 字幕，播放后会自动翻译。";
       if (this.phase !== "waiting") this.view.tell(message);
       this.phase = "waiting"; this.state(message);
-    } else if (this.phase !== "loading" || !!value.translation) {
+    } else if (this.phase !== "loading" || !!value.translation || preparation?.ready) {
       this.phase = "active";
       const target = TARGET_LANGUAGES.find(language => language.code === this.settings?.targetLang)?.label ?? this.settings?.targetLang;
-      this.state(`${this.platform?.label ?? "视频字幕"} · ${target} · ${this.usingHumanTranslation ? "人工字幕・未使用 AI" : this.video.paused ? "已暂停" : "翻译中"}`);
+      const status = preparation ? `已預譯 ${preparation.completed} / ${preparation.total} 段${preparation.completed < preparation.total ? " · 後段背景翻譯中" : " · 全部完成"}` : this.video.paused ? "已暂停" : "翻译中";
+      this.state(`${this.platform?.label ?? "视频字幕"} · ${target} · ${this.usingHumanTranslation ? "人工字幕・未使用 AI" : status}`);
     }
   }
 
@@ -535,7 +543,10 @@ export class PlayerSubtitleController {
         || normalizeVideoTranslation(previous.videoTranslation).preferredSource !== normalizeVideoTranslation(settings.videoTranslation).preferredSource;
       void this.start(sourceChanged ? undefined : this.nativeTrack);
     }
-    else this.paint();
+    else {
+      if (previousVideo.preloadMode !== this.preferences.preloadMode) this.timeline?.setPreloadMode?.(this.preferences.preloadMode ?? "half");
+      this.paint();
+    }
   }
 
   private applySettings(settings: ExtensionSettings): void {
@@ -662,6 +673,7 @@ export class PlayerSubtitleController {
   }
 
   private clearSession(restoreNative = true): void {
+    this.view.setPreparation();
     this.resumeBufferedPlayback();
     this.usingHumanTranslation = false;
     this.filteredRenderedSound = false;

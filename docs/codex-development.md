@@ -14,6 +14,8 @@ Chrome 模式是 `chrome-chatgpt`，輸出 `dist-chrome-chatgpt/`；保留 modul
 
 `tests/video-youtube-control.test.ts` 與隔離 Chrome 測試涵蓋重複注入、控制列含按鈕的複製、多個影片共用播放器與切換影片；每個 YouTube 播放器只有一個按鈕管理者。
 
+字幕預譯測試：先 `npm run build:firefox`，再 `npm run test:video-preload:firefox`；以隔離 Firefox、真實影片播放及本機模擬服務控制每批回應，驗證半部準備後續播、後段背景翻譯、整部完成後續播及停止。此測試使用一般 Firefox 測試建置的 HTTP 模擬服務，不呼叫帳號橋接。`tests/video-subtitles.test.ts` 涵蓋長片快取、跳轉、模式切換保留譯文、取消與記憶體上限；`tests/video-background.test.ts` 核對與前端共用的 24 段／6,000 字限制。
+
 `scripts/test-youtube-idle-firefox.mjs` 使用隔離 Firefox 與本機播放器頁，模擬舊版按鈕監測仍在分頁時的衝突，確認修正後不會無限移除、插入按鈕，並在字幕持續變動時保持單一可見按鈕、沒有翻譯工作。可用 `YOUTUBE_IDLE_BASELINE` 指向舊版解壓資料夾做比較；舊監測在 60 次修復時中止，避免測試本身無限迴圈。這不是實際 YouTube 網路播放或整體 CPU／掉幀的量測。
 
 實際 Firefox 測試使用獨立瀏覽器設定檔。可設定 `FIREFOX_BINARY`，執行 `scripts/test-popup-firefox.mjs`、`scripts/test-floating-firefox.mjs`、`scripts/test-shorts-layout-firefox.mjs` 與 `scripts/test-ui-refresh-firefox.mjs`。UI 檢查使用本機測試頁或模擬翻譯服務；`test-chatgpt-*`、`test-cc-firefox.mjs` 及 `test-youtube-control-firefox.mjs` 可能使用執行者自己的 ChatGPT 額度。

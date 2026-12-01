@@ -24,6 +24,68 @@ describe("subtitle files", () => {
 });
 
 describe("subtitle translation scheduling", () => {
+  it.each(["half", "full"] as const)("preloads an entire long timeline in %s mode without playback events or cache refill loops", async mode => {
+    const long = Array.from({length: 600}, (_, i) => ({start: i * 5, end: i * 5 + 4, text: `Caption ${i}`}));
+    const translate = vi.fn(async (texts: string[]) => texts.map(text => `譯:${text}`));
+    const session = new SubtitleTranslator(() => long, translate, vi.fn(), 90, undefined, mode);
+    session.update(0);
+    for (let i=0;i<30;i++) await flush();
+    expect(session.preparation()).toMatchObject({ready:true,completed:600,total:600});
+    expect(translate).toHaveBeenCalledTimes(25);
+    expect(translate.mock.calls.every(([texts]) => texts.length<=24 && texts.join("").length<=6000)).toBe(true);
+    session.update(2995);session.update(0);await flush();
+    expect(session.current().translation).toBe("譯:Caption 0");
+    expect(translate).toHaveBeenCalledTimes(25);
+    session.dispose();
+  });
+  it.each(["half", "full"] as const)("reports %s readiness while later batches continue without advancing the clock", async mode => {
+    const long=Array.from({length:80},(_,i)=>({start:i*10,end:i*10+9,text:`Caption ${i}`}));
+    const pending:Array<{texts:string[];finish:(value:string[])=>void}>=[];
+    const translate=vi.fn((texts:string[])=>new Promise<string[]>(finish=>pending.push({texts,finish})));
+    const session=new SubtitleTranslator(()=>long,translate,vi.fn(),90,undefined,mode);
+    session.update(0);expect(session.preparation()?.ready).toBe(false);
+    pending[0].finish(pending[0].texts.map(t=>`譯:${t}`));await flush();
+    expect(session.current().translation).toBe("譯:Caption 0");expect(session.preparation()?.ready).toBe(false);
+    pending[1].finish(pending[1].texts.map(t=>`譯:${t}`));await flush();
+    expect(session.preparation()?.ready).toBe(mode==="half");
+    expect(pending[2].texts[0]).toBe("Caption 48");
+    pending[2].finish(pending[2].texts.map(t=>`譯:${t}`));await flush();
+    pending[3].finish(pending[3].texts.map(t=>`譯:${t}`));await flush();
+    expect(session.preparation()).toMatchObject({ready:true,completed:80,total:80});session.dispose();
+  });
+  it("keeps useful preload work during a seek, prioritizes the new cue next, then cancels on stop", async () => {
+    const long=Array.from({length:80},(_,i)=>({start:i*10,end:i*10+9,text:`Caption ${i}`}));
+    const pending:Array<{texts:string[];signal?:AbortSignal;finish:(value:string[])=>void}>=[];
+    const translate=vi.fn((texts:string[],signal?:AbortSignal)=>new Promise<string[]>(finish=>pending.push({texts,signal,finish})));
+    const changed=vi.fn(),session=new SubtitleTranslator(()=>long,translate,changed,90,undefined,"half");
+    session.update(0);session.update(700);expect(pending[0].signal?.aborted).toBe(false);
+    pending[0].finish(pending[0].texts.map(t=>`譯:${t}`));await flush();
+    expect(session.current().source).toBe("Caption 70");expect(session.current().translation).toBe("");
+    expect(pending[1].texts[0]).toBe("Caption 70");
+    session.dispose();changed.mockClear();expect(pending[1].signal?.aborted).toBe(true);
+    pending[1].finish(pending[1].texts.map(t=>`譯:${t}`));await flush();
+    expect(changed).not.toHaveBeenCalled();expect(translate).toHaveBeenCalledTimes(2);
+  });
+  it("switches preparation modes without cancelling a useful batch or discarding completed translations", async () => {
+    const long=Array.from({length:80},(_,i)=>({start:i*5,end:i*5+4,text:`Caption ${i}`}));
+    const pending:Array<{texts:string[];signal?:AbortSignal;finish:(value:string[])=>void}>=[];
+    const translate=vi.fn((texts:string[],signal?:AbortSignal)=>new Promise<string[]>(finish=>pending.push({texts,signal,finish})));
+    const session=new SubtitleTranslator(()=>long,translate,vi.fn(),90,undefined,"half");
+    session.update(0);
+    for(let i=0;i<2;i++){pending[i].finish(pending[i].texts.map(t=>`譯:${t}`));await flush()}
+    expect(session.preparation()?.ready).toBe(true);session.setPreloadMode("full");
+    expect(session.preparation()).toMatchObject({ready:false,completed:48});expect(pending[2].signal?.aborted).toBe(false);
+    expect(session.current().translation).toBe("譯:Caption 0");
+    for(let i=2;i<4;i++){pending[i].finish(pending[i].texts.map(t=>`譯:${t}`));await flush()}
+    session.setPreloadMode("half");await flush();expect(translate).toHaveBeenCalledTimes(4);
+    expect(session.preparation()).toMatchObject({ready:true,completed:80});session.dispose();
+  });
+  it("stops preloading at the per-video memory budget instead of evicting and translating forever", async () => {
+    const translate=vi.fn(async()=>["x".repeat(4*1024*1024)]);
+    const session=new SubtitleTranslator(()=>[cues[0]],translate,vi.fn(),90,undefined,"full");
+    session.update(0);await flush();expect(session.error).toContain("記憶體上限");
+    session.update(1);await flush();expect(translate).toHaveBeenCalledTimes(1);session.dispose();
+  });
   it("prefetches a longer bounded window for slower AI providers", async () => {
     const translate = vi.fn(async (texts: string[]) => texts.map(text => `譯:${text}`));
     const session = new SubtitleTranslator(() => [...cues, { start: 120, end: 125, text: "Far away" }], translate, vi.fn(), 90);

@@ -5,6 +5,7 @@ import { normalizeVideoTranslation, SUBTITLE_FONT_SIZES, type SubtitleFontSize, 
 import { uiIconMarkup } from "../shared/ui-icons";
 import type { SubtitleExportFormat, SubtitleExportMode } from "../video/subtitle-export";
 import { subtitleMenuPlacement, subtitleReadingArea, type VideoBox } from "./video-layout";
+import type { SubtitlePreparation } from "../video/subtitles";
 
 let nextView = 0;
 export interface VideoViewActions {
@@ -102,6 +103,8 @@ const styles = `
   .close { width:28px; height:28px; display:grid; place-items:center; padding:5px; border-radius:50%; }
   .close svg { width:16px; height:16px; } .close:hover,.back:hover { background:#ffffff15; }
   .service-summary { margin:0 0 12px; color:#aaa; font:11px/1.5 system-ui,sans-serif; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .preparation-progress { margin:8px 0 12px; font:11px/1.5 system-ui,sans-serif; color:#bbb; }
+  .preparation-progress progress { width:100%; height:5px; accent-color:#b99cf5; }
   .quick-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(82px,.7fr); gap:10px; padding:10px; margin:0 0 10px; background:#ffffff08; border:1px solid #ffffff0d; border-radius:10px; }
   .quick-controls .field { margin:0; font-size:11px; color:#aaa; gap:5px; } .quick-controls select { background:#242424; border-color:#424242; height:34px; font-size:12px; }
   .menu-row { min-height:44px; padding:10px 9px; font-size:13px; border-radius:8px; }
@@ -164,6 +167,8 @@ export class VideoView {
         <div class="menu-main">
           <p class="service-summary"></p>
           <div class="quick-controls"><label class="field">翻譯語言<select class="quick-target" aria-label="快速設定字幕翻譯語言"></select></label><label class="field">字幕大小<select class="quick-font" aria-label="快速設定字幕大小"></select></label></div>
+          <label class="field">預先翻譯<select class="preload" aria-label="字幕預先翻譯模式"><option value="half">先準備半部，後段持續翻譯</option><option value="full">整部翻完再播放</option></select></label>
+          <div class="preparation-progress" hidden><span class="preparation-label"></span><progress aria-label="整部字幕預譯進度" hidden></progress></div>
           <button class="menu-row session" type="button" aria-pressed="false">${uiIconMarkup("lightning")}<span class="busy-spinner" aria-hidden="true"></span><span class="row-label session-label">僅本次開啟字幕翻譯</span></button>
           <label class="menu-row">${uiIconMarkup("microchip")}<span class="row-label">此網站自動翻譯</span><input class="automatic" type="checkbox" aria-label="記住此網站並自動翻譯字幕"></label>
           <p class="scope-hint">記住此網站，下次開啟影片也會翻譯。</p>
@@ -235,7 +240,7 @@ export class VideoView {
     const font = query<HTMLSelectElement>(".font"); this.on(font, "change", () => actions.preferences({ fontSize: Number(font.value) as SubtitleFontSize }));
     const quickFont = query<HTMLSelectElement>(".quick-font"); this.on(quickFont, "change", () => actions.preferences({ fontSize: Number(quickFont.value) as SubtitleFontSize }));
     const sourceFont = query<HTMLSelectElement>(".source-font"); this.on(sourceFont, "change", () => actions.preferences({ sourceFontSize: Number(sourceFont.value) ? Number(sourceFont.value) as SubtitleFontSize : undefined }));
-    for (const [selector, key] of [[".subtitle-order", "subtitleOrder"], [".font-family", "fontFamily"], [".font-weight", "fontWeight"], [".source-color", "sourceColor"], [".translation-color", "translationColor"]] as const) {
+    for (const [selector, key] of [[".subtitle-order", "subtitleOrder"], [".font-family", "fontFamily"], [".font-weight", "fontWeight"], [".source-color", "sourceColor"], [".translation-color", "translationColor"], [".preload", "preloadMode"]] as const) {
       const input = query<HTMLSelectElement | HTMLInputElement>(selector); this.on(input, "change", () => actions.preferences({ [key]: input.value } as Partial<VideoTranslationSettings>));
     }
     for (const [selector, key] of [[".background-opacity", "backgroundOpacity"], [".bottom-offset", "bottomOffset"]] as const) {
@@ -377,6 +382,7 @@ export class VideoView {
 
   settings(settings: ExtensionSettings, site: string): void {
     const preferences = normalizeVideoTranslation(settings.videoTranslation);
+    this.root.querySelector<HTMLSelectElement>(".preload")!.value = preferences.preloadMode ?? "half";
     const target = this.root.querySelector<HTMLSelectElement>(".target")!;
     if (![...target.options].some(option => option.value === settings.targetLang)) target.add(new Option(settings.targetLang, settings.targetLang));
     target.value = settings.targetLang;
@@ -419,6 +425,19 @@ export class VideoView {
     this.setText(this.root.querySelector(".opacity-value")!, `${opacity}%`); this.setText(this.root.querySelector(".bottom-value")!, `${preferences.bottomOffset ?? 8}%`);
     this.root.querySelector<HTMLElement>(".preview-source")!.hidden = !preferences.showOriginal;
     if (this.panelOpen) this.positionCaptions();
+  }
+
+  setPreparation(value?: SubtitlePreparation, live = false): void {
+    const area = this.root.querySelector<HTMLElement>(".preparation-progress")!;
+    const progress = area.querySelector("progress")!;
+    area.hidden = !value && !live; progress.hidden = !value;
+    if (value) {
+      if (progress.max !== value.total) progress.max = value.total;
+      if (progress.value !== value.completed) progress.value = value.completed;
+    }
+    this.setText(area.querySelector(".preparation-label")!, value
+      ? `已預譯 ${value.completed} / ${value.total} 段${value.completed === value.total ? " · 全部完成" : value.ready ? " · 後段背景翻譯中" : value.mode === "full" ? " · 準備整部字幕" : " · 準備前半部字幕"}`
+      : live ? "此來源只有即時字幕，無法預先翻譯後段。" : "");
   }
 
   tracks(tracks: Array<{ id: string; label: string }>, selected = "auto"): void {

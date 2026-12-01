@@ -30,6 +30,23 @@ beforeEach(() => {
 });
 afterEach(() => { player.dispose();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();vi.mocked(sendRuntimeRequest).mockReset();document.body.replaceChildren(); });
 describe("AI CC playback buffering", () => {
+  it.each(["half", "full"] as const)("holds playback for the requested %s preparation, then continues background work", async mode => {
+    const original=vi.mocked(sendRuntimeRequest).getMockImplementation()!;
+    vi.mocked(sendRuntimeRequest).mockImplementation(async request=>{
+      const result=await original(request);
+      if(request.type==="GET_SETTINGS")return {...result as typeof DEFAULT_SETTINGS,videoTranslation:{...DEFAULT_SETTINGS.videoTranslation!,enabled:true,preloadMode:mode}};
+      return result;
+    });
+    Object.defineProperty(video.textTracks[0],"cues",{value:Array.from({length:80},(_,i)=>({startTime:i*5,endTime:i*5+4,text:`Line ${i}`}))});
+    await player.start();await flush();
+    const complete=async()=>{const jobs=vi.mocked(sendRuntimeRequest).mock.calls.map(([r])=>r).filter(r=>r.type==="TRANSLATE_VIDEO_SUBTITLES");const job=jobs[jobs.length-1];if(job.type!=="TRANSLATE_VIDEO_SUBTITLES")throw Error("Missing batch");finish({translations:job.texts.map(t=>`譯:${t}`),cached:0});await flush()};
+    await complete();expect(video.play).not.toHaveBeenCalled();
+    await complete();expect(video.play).toHaveBeenCalledTimes(mode==="half"?1:0);expect(video.pause).toHaveBeenCalledOnce();
+    expect(vi.mocked(sendRuntimeRequest).mock.calls.filter(([r])=>r.type==="TRANSLATE_VIDEO_SUBTITLES")).toHaveLength(3);
+    await complete();await complete();
+    expect(player.view.root.querySelector(".preparation-label")?.textContent).toContain("80 / 80");
+    expect(video.play).toHaveBeenCalledOnce();expect(video.pause).toHaveBeenCalledOnce();
+  });
   it("holds playback until a matching translation arrives and uses the ChatGPT account", async () => {
     await player.start();await flush();
     expect(video.pause).toHaveBeenCalledOnce();

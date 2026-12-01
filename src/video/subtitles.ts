@@ -1,3 +1,5 @@
+import { MAX_SUBTITLE_BATCH_ITEMS, MAX_SUBTITLE_BATCH_CHARACTERS, type SubtitlePreloadMode } from "../shared/video";
+
 export interface SubtitleCue {
   start: number;
   end: number;
@@ -51,6 +53,17 @@ export interface SubtitlePlayback {
   current(): { source: string; translation: string };
   retry(): void;
   dispose(): void;
+  preparation?(): SubtitlePreparation | undefined;
+  setPreloadMode?(mode: SubtitlePreloadMode): void;
+}
+
+export interface SubtitlePreparation {
+  mode: SubtitlePreloadMode;
+  ready: boolean;
+  completed: number;
+  total: number;
+  initialCompleted: number;
+  initialTotal: number;
 }
 
 export class SubtitleTranslator {
@@ -59,6 +72,11 @@ export class SubtitleTranslator {
   private busy = false;
   private disposed = false;
   private controller?: AbortController;
+  private anchor?: number;
+  private preparationReady = false;
+  private cacheCharacters = 0;
+  private revision = 0;
+  private progressMemo?: { cues: SubtitleCue[]; revision: number; value: SubtitlePreparation };
   error = "";
 
   constructor(
@@ -66,12 +84,19 @@ export class SubtitleTranslator {
     private readonly translate: (texts: string[], signal?: AbortSignal) => Promise<string[]>,
     private readonly changed: () => void,
     private readonly lookaheadSeconds = 15,
-    private readonly completed?: (cues: Array<SubtitleCue & { translation: string }>) => void
+    private readonly completed?: (cues: Array<SubtitleCue & { translation: string }>) => void,
+    private preloadMode?: SubtitlePreloadMode
   ) {}
 
   update(time: number): void {
     if (this.disposed) return;
-    if (Math.abs(time - this.time) > 2) this.controller?.abort();
+    const seek = Math.abs(time - this.time) > 2;
+    // A pending preload batch still belongs to this video after seeking. Keep
+    // it, then prioritize the new playback position for the next batch.
+    if (!this.preloadMode && seek) this.controller?.abort();
+    if (this.anchor === undefined || seek) {
+      this.anchor = time; this.preparationReady = false; this.progressMemo = undefined;
+    }
     this.time = time;
     this.changed();
     void this.pump();
@@ -83,19 +108,52 @@ export class SubtitleTranslator {
     return { source: texts.join("\n"), translation: texts.every(text => this.cache.has(text)) ? texts.map(text => this.cache.get(text)!).join("\n") : "" };
   }
 
+  preparation(): SubtitlePreparation | undefined {
+    if (!this.preloadMode || this.disposed) return;
+    const cues = this.readCues();
+    if (!cues.length) return;
+    if (this.progressMemo?.cues === cues && this.progressMemo.revision === this.revision) return this.progressMemo.value;
+    const anchor = this.anchor ?? this.time;
+    const end = cues.reduce((last, cue) => Math.max(last, cue.end), anchor);
+    const midpoint = anchor + (end - anchor) / 2;
+    let completed = 0, initialCompleted = 0, initialTotal = 0;
+    for (const cue of cues) {
+      const done = this.cache.has(cue.text);
+      if (done) completed++;
+      if (this.preloadMode === "full" || cue.end > anchor && cue.start < midpoint) {
+        initialTotal++; if (done) initialCompleted++;
+      }
+    }
+    if (initialCompleted === initialTotal) this.preparationReady = true;
+    const value = { mode: this.preloadMode, ready: this.preparationReady, completed, total: cues.length, initialCompleted, initialTotal };
+    this.progressMemo = { cues, revision: this.revision, value };
+    return value;
+  }
+
+  setPreloadMode(mode: SubtitlePreloadMode): void {
+    if (this.disposed || this.preloadMode === mode) return;
+    this.preloadMode = mode; this.anchor = this.time;
+    this.preparationReady = false; this.progressMemo = undefined;
+    this.changed(); void this.pump();
+  }
+
   retry(): void { this.error = ""; this.update(this.time); }
-  dispose(): void { this.disposed = true; this.controller?.abort(); this.cache.clear(); }
+  dispose(): void { this.disposed = true; this.controller?.abort(); this.cache.clear(); this.progressMemo = undefined; this.cacheCharacters = 0; }
 
   private async pump(): Promise<void> {
     if (this.disposed || this.busy || this.error) return;
     const cues = this.readCues();
+    const progress = this.preparation();
+    if (progress && progress.completed === progress.total) return;
     const active = cues.filter(cue => cue.start <= this.time && cue.end > this.time);
-    const future = cues.filter(cue => cue.start > this.time && cue.start <= this.time + this.lookaheadSeconds);
+    const future = cues.filter(cue => cue.start > this.time && (this.preloadMode || cue.start <= this.time + this.lookaheadSeconds));
+    const past = this.preloadMode ? cues.filter(cue => cue.end <= this.time) : [];
     const texts: string[] = [];
     let size = 0;
-    for (const cue of [...active, ...future].slice(0, 128)) {
+    const candidates = [...active, ...future, ...past];
+    for (const cue of this.preloadMode ? candidates : candidates.slice(0, 128)) {
       if (this.cache.has(cue.text) || texts.includes(cue.text)) continue;
-      if (texts.length && (size + cue.text.length > 3000 || texts.length >= 8)) break;
+      if (texts.length && (size + cue.text.length > (this.preloadMode ? MAX_SUBTITLE_BATCH_CHARACTERS : 3000) || texts.length >= (this.preloadMode ? MAX_SUBTITLE_BATCH_ITEMS : 8))) break;
       texts.push(cue.text); size += cue.text.length;
     }
     if (!texts.length) return;
@@ -107,12 +165,19 @@ export class SubtitleTranslator {
       if (result.length !== texts.length || result.some(text => typeof text !== "string" || !text.trim())) {
         throw new Error("翻译服务返回的字幕不完整，请重试。");
       }
+      const characters = texts.reduce((sum, text, index) => sum + text.length + result[index].length, 0);
+      if (this.preloadMode && (this.cache.size + texts.length > MAX_CUES || this.cacheCharacters + characters > 4 * 1024 * 1024)) {
+        throw new Error("這部影片的預譯字幕已達記憶體上限，請改用較短的字幕檔。");
+      }
       texts.forEach((text, index) => { this.cache.delete(text); this.cache.set(text, result[index]); });
+      this.cacheCharacters += characters; this.revision++;
       if (this.completed) {
         const translated = new Map(texts.map((text, index) => [text, result[index]]));
         this.completed(this.readCues().filter(cue => translated.has(cue.text)).map(cue => ({ ...cue, translation: translated.get(cue.text)! })));
       }
-      while (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
+      // A full-video preload must keep earlier results, otherwise refilling an
+      // evicted cue would loop forever. Legacy rolling windows stay bounded.
+      if (!this.preloadMode) while (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     } catch (error) {
       if (!this.disposed && !controller.signal.aborted) this.error = error instanceof Error ? error.message : String(error);
     } finally {

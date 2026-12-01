@@ -75,7 +75,15 @@ describe("video frame routing and cancellation", () => {
   });
   it("rejects arbitrary/oversized subtitle jobs and extension-page callers", async () => {
     await expect(translateVideo({ ...request, texts: ["x".repeat(4001)] }, sender)).rejects.toThrow("格式无效");
+    await expect(translateVideo({ ...request, texts: Array(25).fill("Hello") }, sender)).rejects.toThrow("格式无效");
+    await expect(translateVideo({ ...request, texts: ["x".repeat(4000),"x".repeat(3000)] }, sender)).rejects.toThrow("格式无效");
     await expect(translateVideo({ ...request, texts: ["Hello"] }, { frameId: 0 })).rejects.toThrow("视频页面");
     expect(translateWithSettings).not.toHaveBeenCalled();
+  });
+  it("accepts a bounded 24-cue preload batch through the same session-only provider", async () => {
+    const texts=Array.from({length:24},(_,i)=>`Caption ${i}`);
+    vi.mocked(translateWithSettings).mockResolvedValue({translations:texts.map(t=>`譯:${t}`),cached:0});
+    await translateVideo({...request,texts},sender);
+    expect(translateWithSettings).toHaveBeenCalledWith(DEFAULT_SETTINGS,expect.objectContaining({texts}),expect.objectContaining({persistentCache:false}));
   });
 });

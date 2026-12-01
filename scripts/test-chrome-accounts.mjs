@@ -119,6 +119,9 @@ try{
  await evaluate(video.session,`document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.close').click();true`);
  assert.equal(await evaluate(video.session,`document.querySelector('.wupage-ai-cc-button').getAttribute('aria-expanded')`),'false');
  check('left-click opens the compact menu; its settings dialog saves font size without translating');
+ await evaluate(video.session,`(()=>{const root=document.querySelector('[data-wupage-video]').shadowRoot;const select=root.querySelector('.preload');select.value='full';select.dispatchEvent(new Event('change'));return true;})()`);
+ await waitFor(()=>api(`return (await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data.videoTranslation.preloadMode==='full';`));
+ check('the subtitle preload selector saves full-video mode without starting translation');
  for(let i=0;i<4;i++){
   await evaluate(video.session,`(()=>{const bar=document.querySelector('.ytp-right-controls');bar.replaceWith(bar.cloneNode(true));document.dispatchEvent(new Event('yt-navigate-finish'));return true;})()`);
   await waitFor(()=>evaluate(video.session,`document.querySelectorAll('.wupage-ai-cc-button').length===1`));await delay(200);

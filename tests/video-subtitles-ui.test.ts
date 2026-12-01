@@ -136,7 +136,7 @@ describe("player subtitle controls", () => {
     expect(root().querySelector<HTMLElement>(".captions")!.hidden).toBe(true);
     video.currentTime = 0; await vi.advanceTimersByTimeAsync(120);
     expect(root().querySelector(".translation span")?.textContent).toBe("你好");
-    expect(vi.mocked(sendRuntimeRequest).mock.calls.filter(([request]) => request.type === "TRANSLATE_VIDEO_SUBTITLES")).toHaveLength(2);
+    expect(vi.mocked(sendRuntimeRequest).mock.calls.filter(([request]) => request.type === "TRANSLATE_VIDEO_SUBTITLES")).toHaveLength(1);
   });
   it("a stop while settings are loading cannot restart after the response", async () => {
     await flush();
@@ -150,7 +150,7 @@ describe("player subtitle controls", () => {
     toggle().click(); await flush();
     const changed = { ...DEFAULT_SETTINGS, targetLang: "ja" };
     vi.mocked(sendRuntimeRequest).mockImplementation(async request => request.type === "GET_SETTINGS" ? changed
-      : request.type === "TRANSLATE_VIDEO_SUBTITLES" ? { translations: ["こんにちは"], cached: 0 } : null);
+      : request.type === "TRANSLATE_VIDEO_SUBTITLES" ? { translations: request.texts.map(() => "こんにちは"), cached: 0 } : null);
     settingsListener({ [SETTINGS_KEY]: { newValue: changed } }, "local"); await flush();
     expect(root().querySelector(".translation span")?.textContent).toBe("こんにちは");
     const count = vi.mocked(sendRuntimeRequest).mock.calls.filter(([request]) => request.type === "TRANSLATE_VIDEO_SUBTITLES").length;
@@ -195,7 +195,7 @@ describe("player subtitle controls", () => {
   });
   it("uses text nodes for service output", async () => {
     vi.mocked(sendRuntimeRequest).mockImplementation(async request => request.type === "GET_SETTINGS" ? DEFAULT_SETTINGS
-      : request.type === "TRANSLATE_VIDEO_SUBTITLES" ? { translations: ['<img src=x onerror="alert(1)">'], cached: 0 } : null);
+      : request.type === "TRANSLATE_VIDEO_SUBTITLES" ? { translations: request.texts.map(() => '<img src=x onerror="alert(1)">'), cached: 0 } : null);
     toggle().click(); await flush();
     expect(root().querySelector(".translation span")?.textContent).toContain("<img");
     expect(root().querySelector("img")).toBeNull();
