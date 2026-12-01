@@ -233,6 +233,22 @@ it('keeps loading visible through a delayed AI response, then clears it on compl
   expect(player.subtitlePhase).toBe('idle');
   expect(button().getAttribute('aria-busy')).toBe('false');
 });
+it('continues from completed captions through the visible retry control instead of starting the video over',async()=>{
+  Object.defineProperty(english,'cues',{value:Array.from({length:80},(_,i)=>({startTime:i*5,endTime:i*5+4,text:`Caption ${i}`}))});
+  const requests:string[][]=[];let fail=true;
+  const original=vi.mocked(sendRuntimeRequest).getMockImplementation()!;
+  vi.mocked(sendRuntimeRequest).mockImplementation(async r=>{
+    if(r.type!=='TRANSLATE_VIDEO_SUBTITLES')return original(r);
+    requests.push(r.texts);if(requests.length>1&&fail)throw new Error('Quota exceeded');
+    return {translations:r.texts.map(t=>`譯:${t}`),cached:0};
+  });
+  sessionClick();await flush();expect(player.subtitlePhase).toBe('error');
+  expect(player.view.root.querySelector('.preparation-label')?.textContent).toContain('已中斷');
+  const retry=player.view.root.querySelector<HTMLButtonElement>('.continue-subtitles')!;expect(retry.hidden).toBe(false);
+  fail=false;retry.click();await flush();await flush();
+  expect(player.view.root.querySelector('.preparation-label')?.textContent).toContain('80 / 80');
+  expect(requests.slice(2).flat().some(t=>Number(t.split(' ')[1])<24)).toBe(false);expect(retry.hidden).toBe(true);
+});
 it.each(['complete','stop','error'] as const)('keeps native, pill and menu rings busy through background preloading, then restores them on %s',async outcome=>{
   Object.defineProperty(english,'cues',{value:Array.from({length:80},(_,i)=>({startTime:i*5,endTime:i*5+4,text:`Caption ${i}`}))});
   const pending:Array<{texts:string[];resolve:(value:unknown)=>void;reject:(error:Error)=>void}>=[];

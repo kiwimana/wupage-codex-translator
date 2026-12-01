@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseSubtitles, SubtitleTranslator, type SubtitleCue } from "../src/video/subtitles";
 
 const cues: SubtitleCue[] = [
@@ -20,6 +20,47 @@ describe("subtitle files", () => {
   });
   it("rejects oversized cues instead of sending unbounded provider requests", () => {
     expect(() => parseSubtitles(`00:00.000 --> 00:01.000\n${"a".repeat(4001)}`)).toThrow("过长");
+  });
+});
+
+describe("preload timeout recovery", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const long = Array.from({length:80},(_,i)=>({start:i*5,end:i*5+4,text:`Caption ${i}`}));
+  it("retries a timeout with a smaller batch and never translates the completed prefix again",async()=>{
+    const translate=vi.fn(async(texts:string[])=>texts.map(t=>`譯:${t}`))
+      .mockImplementationOnce(async texts=>texts.map(t=>`譯:${t}`))
+      .mockRejectedValueOnce(new Error("The operation timed out."));
+    const session=new SubtitleTranslator(()=>long,translate,vi.fn(),90,undefined,"half");
+    session.update(0);await flush();
+    expect(session.preparation()).toMatchObject({completed:24,stage:"retrying",retryAttempt:1});expect(session.error).toBe("");
+    await vi.advanceTimersByTimeAsync(1999);expect(translate).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);await flush();
+    expect(session.preparation()).toMatchObject({completed:80,stage:"complete"});
+    expect(translate.mock.calls.slice(2).every(([texts])=>texts.length<=12)).toBe(true);
+    expect(translate.mock.calls.slice(2).flatMap(([texts])=>texts).some(t=>Number(t.split(" ")[1])<24)).toBe(false);
+    session.dispose();
+  });
+  it("stops after two automatic retries and lets manual retry preserve all completed captions",async()=>{
+    const translate=vi.fn(async(_texts:string[]):Promise<string[]>=>{throw new Error("AI 翻譯逾時")})
+      .mockImplementationOnce(async texts=>texts.map(t=>`譯:${t}`));
+    const session=new SubtitleTranslator(()=>long,translate,vi.fn(),90,undefined,"half");
+    session.update(0);await flush();await vi.advanceTimersByTimeAsync(7000);await flush();
+    expect(translate).toHaveBeenCalledTimes(4);expect(session.error).toContain("逾時");
+    expect(session.preparation()).toMatchObject({completed:24,stage:"error"});
+    session.update(1);await vi.advanceTimersByTimeAsync(60000);expect(translate).toHaveBeenCalledTimes(4);
+    translate.mockImplementation(async texts=>texts.map(t=>`譯:${t}`));session.retry();await flush();await flush();
+    expect(session.preparation()).toMatchObject({completed:80,stage:"complete"});
+    expect(translate.mock.calls.slice(4).flatMap(([texts])=>texts).some(t=>Number(t.split(" ")[1])<24)).toBe(false);session.dispose();
+  });
+  it("does not retry quota or login errors, and stopping cancels a scheduled retry",async()=>{
+    const quota=vi.fn(async()=>{throw new Error("Quota exceeded")});
+    const first=new SubtitleTranslator(()=>long,quota,vi.fn(),90,undefined,"full");
+    first.update(0);await flush();await vi.runAllTimersAsync();expect(quota).toHaveBeenCalledOnce();expect(first.error).toContain("Quota");first.dispose();
+    const timeout=vi.fn(async()=>{throw new Error("The operation timed out.")}),changed=vi.fn();
+    const second=new SubtitleTranslator(()=>long,timeout,changed,90,undefined,"full");
+    second.update(0);await flush();expect(second.preparation()?.stage).toBe("retrying");second.dispose();changed.mockClear();
+    await vi.runAllTimersAsync();expect(timeout).toHaveBeenCalledOnce();expect(changed).not.toHaveBeenCalled();
   });
 });
 

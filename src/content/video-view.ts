@@ -52,7 +52,7 @@ const styles = `
   .check { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 12px; } input[type=checkbox] { accent-color: #c4adff; margin: 0; width: 14px; height: 14px; }
   .status { color: #b9b0cc; font-size: 12px; margin: 12px 0 0; overflow-wrap: anywhere; } :host([data-error]) .status { color: #ffcfaa; }
   .help { margin: 5px 0 0; color: #aaa0bc; font-size: 11px; }
-  .retry { margin-top: 10px; padding: 6px 12px; color: #2b1847; border: 0; border-radius: 6px; background: #c4adff; }
+  .retry,.continue-subtitles { margin-top: 10px; padding: 6px 12px; color: #2b1847; border: 0; border-radius: 6px; background: #c4adff; }
   details { margin-top: 12px; border-top: 1px solid #ffffff1f; padding-top: 10px; } summary { color: #c4d2cd; cursor: pointer; font-size: 12px; }
   .import { margin-top: 10px; color: #e8f1ee; background: #272235; border: 1px solid #4b425e; border-radius: 6px; padding: 6px 10px; }
   .offset { width: 100%; height: 32px; border: 1px solid #4b425e; border-radius: 6px; background: #272235; color: #fff; padding: 5px 8px; }
@@ -166,7 +166,7 @@ export class VideoView {
           <p class="service-summary"></p>
           <div class="quick-controls"><label class="field">翻譯語言<select class="quick-target" aria-label="快速設定字幕翻譯語言"></select></label><label class="field">字幕大小<select class="quick-font" aria-label="快速設定字幕大小"></select></label></div>
           <label class="field">翻譯與播放方式<select class="preload" aria-label="字幕預先翻譯模式"><option value="half">先準備半部，後段持續翻譯</option><option value="full">整部翻完再播放</option><option value="stream">邊翻邊播，不暫停影片</option><option value="deferred">先播放，整部翻好後再套用字幕</option></select></label>
-          <div class="preparation-progress" hidden><span class="preparation-label"></span><progress aria-label="整部字幕預譯進度" hidden></progress></div>
+          <div class="preparation-progress" hidden><span class="preparation-label"></span><progress aria-label="整部字幕預譯進度" hidden></progress><button class="continue-subtitles" type="button" hidden>繼續翻譯（保留已完成字幕）</button></div>
           <button class="menu-row session" type="button" aria-pressed="false">${uiIconMarkup("lightning")}${videoBusyRing}<span class="row-label session-label">僅本次開啟字幕翻譯</span></button>
           <label class="menu-row">${uiIconMarkup("microchip")}<span class="row-label">此網站自動翻譯</span><input class="automatic" type="checkbox" aria-label="記住此網站並自動翻譯字幕"></label>
           <p class="scope-hint">記住此網站，下次開啟影片也會翻譯。</p>
@@ -230,6 +230,7 @@ export class VideoView {
     this.on(query(".settings"), "click", () => this.setPanel(this.panel.hidden));
     this.on(query(".close"), "click", () => this.dismissPanel());
     this.on(this.retry, "click", () => actions.retry());
+    this.on(query(".continue-subtitles"), "click", () => actions.retry());
     this.on(target, "change", () => actions.settings({ targetLang: target.value }));
     const quickTarget = query<HTMLSelectElement>(".quick-target"); this.on(quickTarget, "change", () => actions.settings({ targetLang: quickTarget.value }));
     const provider = query<HTMLSelectElement>(".provider");
@@ -376,6 +377,7 @@ export class VideoView {
     this.toggle.title = CHATGPT_BUILD ? `${human ? "人工雙語字幕・未使用 AI" : "AI 字幕"}；左鍵或右鍵開啟字幕設定` : enabled ? "停止字幕翻译" : "翻译视频字幕";
     this.setText(this.label, CHATGPT_BUILD ? human ? "雙語字幕" : phase === "loading" ? "載入中" : phase === "error" ? "重試字幕" : "AI 字幕" : !enabled ? "字幕翻译" : phase === "loading" ? "读取字幕…" : phase === "error" ? "字幕需重试" : phase === "waiting" ? "等待原字幕" : "双语已开");
     this.setText(this.status, message); this.retry.hidden = !enabled || !["waiting", "error"].includes(phase);
+    this.setText(this.retry, phase === "error" && !this.root.querySelector<HTMLButtonElement>(".continue-subtitles")!.hidden ? "繼續翻譯（保留進度）" : "重試讀取");
   }
 
   settings(settings: ExtensionSettings, site: string): void {
@@ -429,12 +431,19 @@ export class VideoView {
     const area = this.root.querySelector<HTMLElement>(".preparation-progress")!;
     const progress = area.querySelector("progress")!;
     area.hidden = !value && !live; progress.hidden = !value;
+    area.querySelector<HTMLButtonElement>(".continue-subtitles")!.hidden = value?.stage !== "error";
     if (value) {
       if (progress.max !== value.total) progress.max = value.total;
       if (progress.value !== value.completed) progress.value = value.completed;
     }
+    const waiting = value?.stage === "working" && value.pendingSince !== undefined
+      ? ` · 等待 AI 回覆（${Math.max(0, Math.floor((Date.now() - value.pendingSince) / 1000))} 秒）` : "";
+    const status = value?.stage === "error" ? " · 翻譯已中斷，請點繼續翻譯"
+      : value?.stage === "retrying" ? ` · AI 逾時，第 ${value.retryAttempt} / 2 次自動續譯`
+      : value?.completed === value?.total ? " · 全部完成"
+      : value?.mode === "deferred" ? " · 完成後套用字幕" : value?.ready ? " · 後段背景翻譯中" : value?.mode === "full" ? " · 準備整部字幕" : " · 準備前半部字幕";
     this.setText(area.querySelector(".preparation-label")!, value
-      ? `已預譯 ${value.completed} / ${value.total} 段${value.completed === value.total ? " · 全部完成" : value.mode === "deferred" ? " · 完成後套用字幕" : value.ready ? " · 後段背景翻譯中" : value.mode === "full" ? " · 準備整部字幕" : " · 準備前半部字幕"}`
+      ? `已預譯 ${value.completed} / ${value.total} 段${status}${waiting}`
       : live ? "此來源只有即時字幕，無法預先翻譯後段。" : "");
   }
 

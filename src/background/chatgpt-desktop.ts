@@ -47,6 +47,7 @@ export class ChatGPTDesktopProvider implements TranslatorProvider {
       try { port = chrome.runtime.connectNative(CHATGPT_HOST); }
       catch { reject(new Error("請先執行隨包附上的安裝橋接程式，再重新載入擴充套件。")); return; }
       let settled = false;
+      const startedAt = Date.now();
       const finish = (error?: unknown, translations?: string[]) => {
         if (settled) return;
         settled = true;
@@ -75,6 +76,11 @@ export class ChatGPTDesktopProvider implements TranslatorProvider {
       port.onDisconnect.addListener(() => {
         const error = (port as chrome.runtime.Port & { error?: { message?: string } }).error?.message
           ?? chrome.runtime.lastError?.message;
+        // The host's 175s watchdog can close the port just before our 180s
+        // timer. A silent close at that deadline is a timeout, not a login check.
+        if (!settled && !error && Date.now() - startedAt >= 175_000) {
+          finish(new Error(`${account.app} 翻譯逾時，請稍後重試。`)); return;
+        }
         if (!settled) finish(new Error(error
           ? `本機橋接連線中斷：${error}。請確認已更新橋接程式並登入 ${account.app}。`
           : `本機橋接已結束，請確認 ${account.app} 登入狀態。`));

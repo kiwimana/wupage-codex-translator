@@ -1,4 +1,13 @@
 import { MAX_SUBTITLE_BATCH_ITEMS, MAX_SUBTITLE_BATCH_CHARACTERS, type SubtitlePreloadMode } from "../shared/video";
+import { ProviderError } from "../shared/errors";
+
+const TIMEOUT_RETRY_DELAYS = [2000, 5000];
+function isRetryableTimeout(error: unknown): boolean {
+  if (error instanceof ProviderError && ["rate-limited", "login-required", "permission-required", "service-rejected"].includes(error.errorCode)) return false;
+  const message = error instanceof Error ? error.message : String(error);
+  return !/quota|usage.?limit|429|登入|登录|額度|额度|unauthoriz|forbidden/iu.test(message)
+    && (error instanceof Error && error.name === "TimeoutError" || /timed?\s*out|timeout|逾時|超時|超时/iu.test(message));
+}
 
 export interface SubtitleCue {
   start: number;
@@ -64,6 +73,11 @@ export interface SubtitlePreparation {
   total: number;
   initialCompleted: number;
   initialTotal: number;
+  stage?: "working" | "retrying" | "error" | "complete" | "idle";
+  pendingCount?: number;
+  pendingSince?: number;
+  retryAttempt?: number;
+  error?: string;
 }
 
 export class SubtitleTranslator {
@@ -76,6 +90,11 @@ export class SubtitleTranslator {
   private preparationReady = false;
   private cacheCharacters = 0;
   private revision = 0;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private retryAttempt = 0;
+  private batchItems = MAX_SUBTITLE_BATCH_ITEMS;
+  private pendingCount = 0;
+  private pendingSince?: number;
   private progressMemo?: { cues: SubtitleCue[]; revision: number; value: SubtitlePreparation };
   error = "";
 
@@ -127,7 +146,9 @@ export class SubtitleTranslator {
       }
     }
     if (initialCompleted === initialTotal) this.preparationReady = true;
-    const value = { mode: this.preloadMode, ready: this.preparationReady, completed, total: cues.length, initialCompleted, initialTotal };
+    const stage = this.error ? "error" : this.retryTimer !== undefined ? "retrying" : this.busy ? "working" : completed === cues.length ? "complete" : "idle";
+    const value: SubtitlePreparation = { mode: this.preloadMode, ready: this.preparationReady, completed, total: cues.length, initialCompleted, initialTotal,
+      stage, pendingCount: this.pendingCount, pendingSince: this.pendingSince, retryAttempt: this.retryAttempt, error: this.error };
     this.progressMemo = { cues, revision: this.revision, value };
     return value;
   }
@@ -139,11 +160,18 @@ export class SubtitleTranslator {
     this.changed(); void this.pump();
   }
 
-  retry(): void { this.error = ""; this.update(this.time); }
-  dispose(): void { this.disposed = true; this.controller?.abort(); this.cache.clear(); this.progressMemo = undefined; this.cacheCharacters = 0; }
+  retry(): void {
+    if (this.disposed || this.busy) return;
+    clearTimeout(this.retryTimer); this.retryTimer = undefined; this.retryAttempt = 0;
+    this.error = ""; this.progressMemo = undefined; this.update(this.time);
+  }
+  dispose(): void {
+    this.disposed = true; clearTimeout(this.retryTimer); this.retryTimer = undefined;
+    this.controller?.abort(); this.cache.clear(); this.progressMemo = undefined; this.cacheCharacters = 0;
+  }
 
   private async pump(): Promise<void> {
-    if (this.disposed || this.busy || this.error) return;
+    if (this.disposed || this.busy || this.error || this.retryTimer !== undefined) return;
     const cues = this.readCues();
     const progress = this.preparation();
     if (progress && progress.completed === progress.total) return;
@@ -155,11 +183,11 @@ export class SubtitleTranslator {
     const candidates = [...active, ...future, ...past];
     for (const cue of this.preloadMode ? candidates : candidates.slice(0, 128)) {
       if (this.cache.has(cue.text) || texts.includes(cue.text)) continue;
-      if (texts.length && (size + cue.text.length > (this.preloadMode ? MAX_SUBTITLE_BATCH_CHARACTERS : 3000) || texts.length >= (this.preloadMode ? MAX_SUBTITLE_BATCH_ITEMS : 8))) break;
+      if (texts.length && (size + cue.text.length > (this.preloadMode ? MAX_SUBTITLE_BATCH_CHARACTERS : 3000) || texts.length >= (this.preloadMode ? this.batchItems : 8))) break;
       texts.push(cue.text); size += cue.text.length;
     }
     if (!texts.length) return;
-    this.busy = true;
+    this.busy = true; this.pendingCount = texts.length; this.pendingSince = Date.now(); this.progressMemo = undefined;
     const controller = new AbortController(); this.controller = controller;
     try {
       const result = await this.translate(texts, controller.signal);
@@ -173,6 +201,7 @@ export class SubtitleTranslator {
       }
       texts.forEach((text, index) => { this.cache.delete(text); this.cache.set(text, result[index]); });
       this.cacheCharacters += characters; this.revision++;
+      this.retryAttempt = 0;
       if (this.completed) {
         const translated = new Map(texts.map((text, index) => [text, result[index]]));
         this.completed(this.readCues().filter(cue => translated.has(cue.text)).map(cue => ({ ...cue, translation: translated.get(cue.text)! })));
@@ -181,9 +210,15 @@ export class SubtitleTranslator {
       // evicted cue would loop forever. Legacy rolling windows stay bounded.
       if (!this.preloadMode) while (this.cache.size > 256) this.cache.delete(this.cache.keys().next().value!);
     } catch (error) {
-      if (!this.disposed && !controller.signal.aborted) this.error = error instanceof Error ? error.message : String(error);
+      if (!this.disposed && !controller.signal.aborted) {
+        if (this.preloadMode && isRetryableTimeout(error) && this.retryAttempt < TIMEOUT_RETRY_DELAYS.length) {
+          const delay = TIMEOUT_RETRY_DELAYS[this.retryAttempt++];
+          this.batchItems = Math.max(4, Math.floor(this.batchItems / 2));
+          this.retryTimer = setTimeout(() => { this.retryTimer = undefined; this.progressMemo = undefined; void this.pump(); }, delay);
+        } else this.error = error instanceof Error ? error.message : String(error);
+      }
     } finally {
-      this.busy = false;
+      this.busy = false; this.pendingCount = 0; this.pendingSince = undefined; this.progressMemo = undefined;
       if (!this.disposed) {
         this.changed();
         // A seek may have changed the desired window while this request was pending.

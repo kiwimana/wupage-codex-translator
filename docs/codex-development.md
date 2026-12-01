@@ -27,3 +27,5 @@ Chrome 模式是 `chrome-chatgpt`，輸出 `dist-chrome-chatgpt/`；保留 modul
 同語言規則：`tests/same-language.test.ts` 驗證服務呼叫前略過、混合批次、取消／逾時、簡繁與設定開關；`scripts/test-same-language-firefox.mjs` 使用實際 Firefox 本機偵測器及 HTTP 模擬服務，驗證設定保存、頁面略過段數與原文。`scripts/generate-chinese-script-data.mjs` 以既有開發依賴 OpenCC 產生簡繁特徵字元集；執行時不載入 OpenCC，Apache 授權位於 public/chinese-script-data/。
 
 `scripts/test-cc-loading-firefox.mjs --reduced-motion` 在隔離 Firefox 模擬播放器偽元素樣式衝突及減少動畫偏好，核對原生與浮動 AI 按鈕的實際載入圈尺寸、旋轉、完成後圖示還原；不呼叫帳號翻譯。單元測試另涵蓋後段背景工作、停止與錯誤的 busy 狀態。
+
+預譯續譯回歸：`test-video-preload-firefox.mjs` 另會真正讓本機 HTTP 請求超過字幕期限，驗證逾時後自動縮小批次、保留已完成字幕，以及失敗後從可見按鈕接續。`tests/video-subtitles.test.ts` 驗證兩次重試上限與停止取消；桌面橋接在 175 秒保護期限後無訊息結束時，回報逾時而非誤提示登入。

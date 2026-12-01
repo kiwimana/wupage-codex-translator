@@ -80,4 +80,10 @@ describe("on-demand ephemeral desktop translation", () => {
     await vi.advanceTimersByTimeAsync(180000); await rejected;
     expect(fake.connectNative).toHaveBeenCalledOnce(); expect(fake.port.disconnect).toHaveBeenCalledOnce();
   });
+  it.each([0,175000])("distinguishes a silent bridge close after %i ms from a login failure",async elapsed=>{
+    vi.useFakeTimers();const fake=bridge();const result=new ChatGPTDesktopProvider(config).translateBatch(request);
+    const rejected=expect(result).rejects.toThrow(elapsed?"逾時":"本機橋接已結束");
+    await vi.advanceTimersByTimeAsync(elapsed);fake.close();await rejected;
+    expect(fake.connectNative).toHaveBeenCalledOnce();expect(fake.port.disconnect).toHaveBeenCalledOnce();
+  });
 });

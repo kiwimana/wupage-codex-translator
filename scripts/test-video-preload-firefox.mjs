@@ -16,7 +16,7 @@ const track=video.addTextTrack('captions','English','en');for(let i=0;i<80;i++)t
 const server=createServer(async(q,r)=>{if(q.method==='POST'){let body='';for await(const c of q)body+=c;requests++;pending.push({texts:JSON.parse(body).texts,response:r});}else r.writeHead(200,{'content-type':'text/html;charset=utf-8'}).end(html)});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`;
 let firefox;const report={passed:false,checks:[],realAIRequests:0};const check=n=>{report.checks.push(n);console.log('PASS:',n)};
-async function waitFor(read,predicate=Boolean){let value;for(let i=0;i<150;i++){value=await read();if(predicate(value))return value;await delay(50)}throw Error(`Preload did not settle: ${JSON.stringify(value)}`)}
+async function waitFor(read,predicate=Boolean,timeout=10000){let value;const deadline=Date.now()+timeout;do{value=await read();if(predicate(value))return value;await delay(50)}while(Date.now()<deadline);throw Error(`Preload did not settle: ${JSON.stringify(value)}`)}
 function complete(){const job=pending.shift();assert.ok(job);assert.ok(job.texts.length<=24);assert.ok(job.texts.join('').length<=6000);job.response.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({translations:job.texts.map(t=>'譯文：'+t)}))}
 try{
  firefox=await startFirefox(output,path.join(root,'dist-firefox'),{'media.autoplay.default':0});report.browser=firefox.session.capabilities.browserVersion;
@@ -60,6 +60,26 @@ try{
   check(mode==='stream'?'stream mode never pauses and displays matching translations as they arrive':'deferred mode never pauses, hides partial translations, then applies complete captions at the current playback position');
   await toggle();
  }
+ await api(`const s=(await chrome.runtime.sendMessage({type:'GET_SETTINGS'})).data;s.videoTranslation.preloadMode='half';await chrome.runtime.sendMessage({type:'SAVE_SETTINGS',settings:s});`);await select();
+ await toggle();await waitFor(()=>pending.length);const timeoutPrefix=new Set(pending[0].texts);complete();await waitFor(()=>pending.length);
+ const timedOut=pending.shift();
+ await waitFor(()=>firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.preparation-label').textContent.includes('自動續譯')`),Boolean,25000);timedOut.response.destroy();
+ assert.equal(await firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value`),24);
+ await waitFor(()=>pending.length);assert.ok(pending[0].texts.length<=12);
+ while(await firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value<80`)){
+  await waitFor(()=>pending.length);assert.ok(pending[0].texts.every(t=>!timeoutPrefix.has(t)));const done=await firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value`);complete();
+  await waitFor(()=>firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value>${done}`));
+ }
+ check('a real background timeout automatically resumes with smaller batches and keeps every completed caption');await toggle();
+ await toggle();await waitFor(()=>pending.length);const manualPrefix=new Set(pending[0].texts);complete();await waitFor(()=>pending.length);
+ pending.shift().response.writeHead(500).end('Fixture failure');
+ await waitFor(()=>firefox.execute(`const r=document.querySelector('[data-wupage-video]').shadowRoot;return !r.querySelector('.continue-subtitles').hidden&&r.querySelector('.preparation-label').textContent.includes('已中斷')`));
+ await firefox.execute(`document.querySelector('[data-wupage-video]').shadowRoot.querySelector('.continue-subtitles').click()`);
+ while(await firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value<80`)){
+  await waitFor(()=>pending.length);assert.ok(pending[0].texts.every(t=>!manualPrefix.has(t)));const done=await firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value`);complete();
+  await waitFor(()=>firefox.execute(`return document.querySelector('[data-wupage-video]').shadowRoot.querySelector('progress').value>${done}`));
+ }
+ check('the visible continue button resumes a failed video without re-translating its completed prefix');await toggle();
  const before=requests;await delay(300);assert.equal(requests,before);
  check('stopping prevents any further preload request');report.requests=requests;report.passed=true;
 }catch(e){report.error=String(e);if(firefox){try{report.diagnostic=await firefox.execute(`const v=document.querySelector('video'),h=document.querySelector('[data-wupage-video]'),r=h?.shadowRoot;return {time:v?.currentTime,paused:v?.paused,tracks:[...v.textTracks].map(t=>({mode:t.mode,cues:t.cues?.length})),enabled:h?.hasAttribute('data-enabled'),status:r?.querySelector('.status')?.textContent,preload:r?.querySelector('.preload')?.value};`);console.log(JSON.stringify(report.diagnostic))}catch{}}throw e}

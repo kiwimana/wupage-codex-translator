@@ -83,7 +83,7 @@ export class PlayerSubtitleController {
   constructor(readonly video: HTMLVideoElement, readonly container: HTMLElement, readonly platform?: VideoPlatform, private autoStart = true) {
     this.view = new VideoView({
       toggle: () => { if (CHATGPT_BUILD) void this.toggleYouTubeControl(); else if (this.enabled) this.stop(); else void this.start(); },
-      retry: () => { void this.start(); },
+      retry: () => this.retryTranslation(),
       source: id => { this.archive.clear(); this.originalCues = undefined; this.cancelDownload(); this.source = id; if (this.enabled) void this.start(); },
       settings: patch => this.save(patch),
       preferences: patch => {
@@ -162,6 +162,14 @@ export class PlayerSubtitleController {
   private refreshYouTubeControl(): void {
     const target = TARGET_LANGUAGES.find(language => language.code === this.settings?.targetLang)?.label ?? this.settings?.targetLang ?? "";
     this.youtubeControl?.update(this.enabled || this.controlStartPending, this.subtitleBusy(), target, this.usingHumanTranslation);
+  }
+
+  private retryTranslation(): void {
+    if (this.enabled && !this.sourceError && (this.timeline?.error || this.live?.error)) {
+      this.phase = "loading";
+      if (this.timeline?.error) this.timeline.retry(); else this.live?.retry();
+      this.paint();
+    } else void this.start();
   }
 
   private subtitleBusy(): boolean {
@@ -441,7 +449,7 @@ export class PlayerSubtitleController {
     } else this.resumeBufferedPlayback();
     if (this.nativeTrack && this.nativeTrack.mode !== "disabled") {
       const original = this.originalModes.find(entry => entry.track === this.nativeTrack);
-      const mode = uninterrupted && !value.translation && original?.mode === "showing" ? "showing" : "hidden";
+      const mode = (uninterrupted || !!error) && !value.translation && original?.mode === "showing" ? "showing" : "hidden";
       if (this.nativeTrack.mode !== mode) this.nativeTrack.mode = mode;
     }
     this.view.render(value.source, value.translation, this.preferences);
@@ -449,6 +457,10 @@ export class PlayerSubtitleController {
     this.hideNative(!!value.translation);
     this.renderNativeFullscreen(value.source, value.translation);
     if (error) { this.phase = "error"; this.state(`翻译暂不可用：${error}`); }
+    else if (preparation?.stage === "retrying") {
+      this.phase = !preparation.ready && !uninterrupted ? "loading" : "active";
+      this.state(`AI 回應逾時，正在第 ${preparation.retryAttempt} / 2 次自動續譯。已完成字幕保留，稍後會以較小批次繼續。`);
+    }
     else if (waitingForPreparation && !uninterrupted) {
       this.phase = "loading";
       this.state(`正在預譯${preparation!.mode === "full" ? "整部" : "前半部"}字幕：${preparation!.initialCompleted} / ${preparation!.initialTotal} 段，準備好後會繼續播放…`);
